@@ -181,9 +181,9 @@ def sync_folder_files(connection, session, folder_id, max_files=100):
             taken_at = _parse_drive_datetime(meta.get('time')) or _parse_drive_datetime(item.get('createdTime'))
 
             MediaFile.objects.update_or_create(
+                session=session,
                 drive_file_id=item['id'],
                 defaults={
-                    'session': session,
                     'file_name': item.get('name', 'Untitled')[:255],
                     'file_type': 'photo',
                     'mime_type': item.get('mimeType', 'image/jpeg')[:100],

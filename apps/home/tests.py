@@ -466,6 +466,7 @@ class GoogleDriveIntegrationTests(TestCase):
             first = self.client.post(url).json()
         self.assertEqual(remote_trash.call_count, 2)
         self.assertEqual(first['deleted_count'], 1)
+        self.assertEqual(first['deleted_file_ids'], [confirmed.pk])
         self.assertEqual(first['freed_mb'], 2)
         self.assertEqual(first['trashed_count'], 1)
         self.assertEqual(first['total'], 1)

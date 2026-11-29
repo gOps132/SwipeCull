@@ -329,14 +329,14 @@ def finalize_session(request, session_id):
                 continue
         trashed_to_delete.append(mf)
 
-    deleted_count = len(trashed_to_delete)
+    deleted_file_ids = [mf.pk for mf in trashed_to_delete]
     freed_mb = round(
         sum(float(mf.file_size_mb) for mf in trashed_to_delete if mf.file_size_mb is not None),
         2,
     )
 
-    if trashed_to_delete:
-        MediaFile.objects.filter(id__in=[mf.id for mf in trashed_to_delete]).delete()
+    if deleted_file_ids:
+        MediaFile.objects.filter(pk__in=deleted_file_ids).delete()
 
     stats = _session_stats(session, request.user)
     session.total_files = stats['total']
@@ -349,7 +349,8 @@ def finalize_session(request, session_id):
 
     return JsonResponse({
         'ok': True,
-        'deleted_count': deleted_count,
+        'deleted_count': len(deleted_file_ids),
+        'deleted_file_ids': deleted_file_ids,
         'freed_mb': freed_mb,
         'drive_synced': use_drive,
         'drive_errors': drive_errors,

@@ -109,58 +109,72 @@ function loadPhoto(idx) {
 }
 
 // ── Handle decision ─────────────────────────────────────────
-function handleDecision(action) {
-    if (isAnimating || currentIndex >= PHOTOS.length) return;
-    isAnimating = true;
-    const photo = PHOTOS[currentIndex];
-
-    // Optimistic local state update so the animation never waits on the network.
-    if (action === 'trash') {
-        trashedCount++;
-        spaceClearedMB += photo.bytes;
-    } else {
-        keptCount++;
-    }
-
-    if (decideUrl && photo.id) {
-        fetch(decideUrl, {
+async function saveDecision(photo, action) {
+    try {
+        const response = await fetch(decideUrl, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'X-CSRFToken': getCsrfToken(),
             },
             body: JSON.stringify({ media_file_id: photo.id, decision: action }),
-        })
-            .then(resp => (resp.ok ? resp.json() : null))
-            .then(res => {
-                if (!res) return;
-                keptCount = res.kept_count;
-                trashedCount = res.trashed_count;
-                spaceClearedMB = res.space_cleared_mb;
-                updateUI();
-            })
-            .catch(() => {});
+        });
+        if (!response.ok) return null;
+        const result = await response.json();
+        return result.ok ? result : null;
+    } catch {
+        return null;
     }
+}
 
-    // Animate card out immediately
+async function handleDecision(action) {
+    if (pendingRequest || isAnimating || currentIndex >= PHOTOS.length) return;
+    isAnimating = true;
+    const photo = PHOTOS[currentIndex];
+    const shouldSave = Boolean(decideUrl && photo.id);
+    const previous = { keptCount, trashedCount, spaceClearedMB };
+    pendingRequest = shouldSave;
+    if (btnUndo) btnUndo.disabled = true;
+
+    // Advance after the animation, even on a slow connection.
+    if (action === 'trash') {
+        trashedCount++;
+        spaceClearedMB += photo.bytes;
+    } else {
+        keptCount++;
+    }
     card.classList.add(action === 'trash' ? 'swipe-left' : 'swipe-right');
+    const saved = shouldSave ? saveDecision(photo, action) : Promise.resolve(null);
+    await new Promise(resolve => setTimeout(resolve, 220));
+    card.classList.remove('swipe-left', 'swipe-right');
+    history.push({ photo, action });
+    currentIndex++;
+    // The completion summary replaces the card DOM, so wait for confirmation on the last card.
+    if (currentIndex < PHOTOS.length) loadPhoto(currentIndex);
+    updateUI();
 
-    setTimeout(() => {
-        card.classList.remove('swipe-left', 'swipe-right');
-        history.push({ photo, action });
-        currentIndex++;
-
-        loadPhoto(currentIndex);
-        updateUI();
-
-        if (btnUndo) btnUndo.disabled = false;
-        isAnimating = false;
-    }, 220);
+    const result = await saved;
+    if (shouldSave && !result) {
+        history.pop();
+        currentIndex--;
+        ({ keptCount, trashedCount, spaceClearedMB } = previous);
+        showToast('Swipe could not be confirmed. Please retry.');
+    } else if (result) {
+        keptCount = result.kept_count;
+        trashedCount = result.trashed_count;
+        spaceClearedMB = result.space_cleared_mb;
+        TOTAL = result.total;
+    }
+    if ((shouldSave && !result) || currentIndex >= PHOTOS.length) loadPhoto(currentIndex);
+    pendingRequest = false;
+    isAnimating = false;
+    if (btnUndo) btnUndo.disabled = history.length === 0;
+    updateUI();
 }
 
 // ── Undo ─────────────────────────────────────────────────────
 async function handleUndo() {
-    if (pendingRequest || !history.length) return;
+    if (pendingRequest || isAnimating || !history.length) return;
 
     if (undoUrl) {
         pendingRequest = true;
@@ -362,6 +376,7 @@ function selectFolder(el) {
 
 // ── Finalize modal ───────────────────────────────────────────
 function handleFinalize() {
+    if (pendingRequest || isAnimating) return;
     document.getElementById('finalize-modal').classList.remove('hidden');
 }
 function closeModal() {
@@ -467,7 +482,7 @@ function showToast(message) {
 }
 
 async function confirmFinalize() {
-    if (pendingRequest) return;
+    if (pendingRequest || isAnimating) return;
     closeModal();
 
     if (finalizeUrl) {
@@ -483,8 +498,9 @@ async function confirmFinalize() {
             keptCount = res.kept_count;
             trashedCount = res.trashed_count;
             spaceClearedMB = res.space_cleared_mb;
+            const removed = new Set(res.deleted_file_ids);
             for (let i = history.length - 1; i >= 0; i--) {
-                if (history[i].action === 'trash') history.splice(i, 1);
+                if (removed.has(history[i].photo.id)) history.splice(i, 1);
             }
             if (btnUndo) btnUndo.disabled = history.length === 0;
             updateUI();
@@ -535,7 +551,7 @@ function initDragEvents() {
     let startX = 0, dragging = false;
 
     card.addEventListener('mousedown', e => {
-        if (isAnimating) return;
+        if (pendingRequest || isAnimating) return;
         startX = e.clientX;
         dragging = true;
         card.classList.add('is-dragging');
@@ -564,7 +580,7 @@ function initDragEvents() {
 
     // Touch support
     card.addEventListener('touchstart', e => {
-        if (isAnimating) return;
+        if (pendingRequest || isAnimating) return;
         startX = e.touches[0].clientX;
         dragging = true;
         card.classList.add('is-dragging');

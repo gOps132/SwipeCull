@@ -16,6 +16,9 @@ urlpatterns = [
     path('drive/connect/', views.google_drive_connect, name='google_drive_connect'),
     path('drive/callback/', views.google_drive_callback, name='google_drive_callback'),
     path('drive/disconnect/', views.google_drive_disconnect, name='google_drive_disconnect'),
+    path('drive/import/', views.drive_import_start, name='drive_import_start'),
+    path('drive/import/<int:import_id>/', views.drive_import_step, name='drive_import_step'),
+    path('drive/contents/', views.google_drive_contents, name='google_drive_contents'),
     path('drive/folders/', views.google_drive_folders, name='google_drive_folders'),
     path('drive/file/<int:media_file_id>/preview/', views.drive_file_preview, name='drive_file_preview'),
 ]

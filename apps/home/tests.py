@@ -365,6 +365,165 @@ class GoogleDriveIntegrationTests(TestCase):
         self.assertEqual(conn.access_token, 'new-token')
         self.assertEqual(mock_get.call_args.kwargs['headers']['Authorization'], 'Bearer new-token')
 
+    def test_my_drive_contents_is_scoped_and_paginated(self):
+        DriveConnection.objects.create(user=self.user, access_token='owner-token')
+        page = MagicMock(ok=True)
+        page.json.return_value = {'nextPageToken': 'next', 'files': [
+            {'id': 'nested', 'name': 'Nested', 'mimeType': 'application/vnd.google-apps.folder'},
+            {'id': 'photo', 'name': 'Photo', 'mimeType': 'image/jpeg'},
+            {'id': 'shortcut', 'name': 'Shortcut', 'mimeType': 'application/vnd.google-apps.shortcut'},
+        ]}
+        with patch('apps.home.drive_service.requests.get', return_value=page) as upstream:
+            response = self.client.get('/drive/contents/', {'page': 'previous'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item['id'] for item in response.json()['items']], ['nested', 'photo'])
+        self.assertEqual(response.json()['next'], 'next')
+        self.assertIn("'root' in parents", upstream.call_args.kwargs['params']['q'])
+        self.assertEqual(upstream.call_args.kwargs['params']['pageToken'], 'previous')
+        self.assertEqual(upstream.call_args.kwargs['headers']['Authorization'], 'Bearer owner-token')
+
+    def test_my_drive_folder_and_import_are_bound_to_connected_account(self):
+        DriveConnection.objects.create(user=self.user, access_token='owner-token')
+        page = MagicMock(ok=True)
+        page.json.return_value = {'files': [
+            {'id': 'nested', 'name': 'Nested', 'mimeType': 'application/vnd.google-apps.folder'},
+        ]}
+        with patch('apps.home.drive_service.requests.get', return_value=page):
+            folder = self.client.get('/drive/contents/').json()['items'][0]['key']
+        job = self.client.post('/drive/import/', {'folder': folder}).json()['url']
+        other = User.objects.create_user('other-drive-user')
+        DriveConnection.objects.create(user=other, access_token='other-token')
+        self.client.force_login(other)
+        with patch('apps.home.drive_service.requests.get') as upstream:
+            self.assertEqual(self.client.get('/drive/contents/', {'folder': folder}).status_code, 400)
+            self.assertEqual(self.client.post('/drive/import/', {'folder': folder}).status_code, 400)
+            self.assertEqual(self.client.post(job, {'action': 'step'}).status_code, 404)
+        upstream.assert_not_called()
+
+    def test_progressive_import_opens_before_exhaustion_and_blocks_cleanup(self):
+        DriveConnection.objects.create(user=self.user, access_token='owner-token')
+        started = self.client.post('/drive/import/', {'folder': '', 'name': 'My Drive'})
+        self.assertEqual(started.status_code, 200)
+        url = started.json()['url']
+        page = MagicMock(ok=True)
+        page.json.return_value = {'nextPageToken': 'next', 'files': [
+            {'id': 'first', 'name': 'First.jpg', 'mimeType': 'image/jpeg'},
+        ]}
+        with patch('apps.home.drive_service.requests.get', return_value=page):
+            batch = self.client.post(url, {'action': 'step'}).json()
+        self.assertEqual(batch['state'], 'loading')
+        self.assertTrue(batch['session_url'])
+        self.assertEqual([p['name'] for p in batch['photos']], ['First.jpg'])
+        self.assertEqual(self.client.post(batch['session_url'] + 'finalize/').status_code, 409)
+        stopped = self.client.post(url, {'action': 'stop'}).json()
+        self.assertEqual(stopped['state'], 'closed')
+        self.assertEqual(self.client.post(batch['session_url'] + 'finalize/').status_code, 200)
+
+    def test_import_cancel_and_exhaustion_do_not_create_empty_sessions(self):
+        DriveConnection.objects.create(user=self.user, access_token='owner-token')
+        cancelled = self.client.post('/drive/import/').json()['url']
+        self.assertIsNone(self.client.post(cancelled, {'action': 'cancel'}).json()['session_url'])
+        with patch('apps.home.drive_service.requests.get') as upstream:
+            self.assertEqual(self.client.post(cancelled, {'action': 'step'}).json()['state'], 'closed')
+        upstream.assert_not_called()
+        empty = self.client.post('/drive/import/').json()['url']
+        page = MagicMock(ok=True)
+        page.json.return_value = {'files': []}
+        with patch('apps.home.drive_service.requests.get', return_value=page):
+            result = self.client.post(empty, {'action': 'step'}).json()
+        self.assertEqual(result['state'], 'closed')
+        self.assertIsNone(result['session_url'])
+        self.assertFalse(CullSession.objects.filter(user=self.user).exists())
+
+    def test_cancel_wins_against_a_late_first_batch(self):
+        DriveConnection.objects.create(user=self.user, access_token='owner-token')
+        endpoint = self.client.post('/drive/import/').json()['url']
+
+        def delayed_response(*args, **kwargs):
+            cancel = self.client.post(endpoint, {'action': 'cancel'}).json()
+            self.assertEqual(cancel['state'], 'closed')
+            page = MagicMock(ok=True)
+            page.json.return_value = {'files': [
+                {'id': 'late', 'name': 'Late.jpg', 'mimeType': 'image/jpeg'},
+            ]}
+            return page
+
+        with patch('apps.home.drive_service.requests.get', side_effect=delayed_response):
+            batch = self.client.post(endpoint, {'action': 'step', 'version': 0}).json()
+        self.assertEqual(batch['state'], 'closed')
+        self.assertIsNone(batch['session_url'])
+        self.assertEqual(batch['photos'], [])
+
+    def test_recursive_import_confirmation_breadth_first_retry_and_resume(self):
+        DriveConnection.objects.create(user=self.user, access_token='owner-token')
+        self.assertEqual(self.client.post('/drive/import/', {'recursive': '1'}).status_code, 400)
+        kickoff = self.client.post('/drive/import/', {'recursive': '1', 'confirm_root': '1'}).json()
+        folders = {'root': ['alpha', 'beta'], 'alpha': ['nested'], 'beta': [], 'nested': []}
+        seen = []
+        failed_once = False
+
+        def list_page(url, **kwargs):
+            nonlocal failed_once
+            query = kwargs['params']['q']
+            folder = query.split("'")[1]
+            if 'image/' in query:
+                seen.append(folder)
+                if folder == 'beta' and not failed_once:
+                    failed_once = True
+                    return MagicMock(ok=False)
+                items = [{'id': folder + '-photo', 'name': folder + '.jpg', 'mimeType': 'image/jpeg'}]
+            else:
+                items = [{'id': child, 'name': child, 'mimeType': 'application/vnd.google-apps.folder'}
+                         for child in folders[folder]]
+                items.append({'id': 'elsewhere', 'name': 'Shortcut', 'mimeType': 'application/vnd.google-apps.shortcut'})
+            response = MagicMock(ok=True)
+            response.json.return_value = {'files': items}
+            return response
+
+        url = kickoff['url']
+        with patch('apps.home.drive_service.requests.get', side_effect=list_page):
+            result = self.client.post(url, {'action': 'step', 'version': 0}).json()
+            session_url = result['session_url']
+            self.assertEqual(result['state'], 'loading')
+            first = result['photos'][0]
+            decision = self.client.post(session_url + 'decide/', {'media_file_id': first['id'], 'decision': 'keep'},
+                                        content_type='application/json').json()
+            self.assertEqual(decision['session_status'], 'active')
+            self.assertEqual(self.client.get(session_url).context['session_data']['import_version'], result['version'])
+            self.client.post(url, {'action': 'step', 'version': 0})
+            for _ in range(12):
+                result = self.client.post(url, {'action': 'retry' if result['state'] == 'failed' else 'step',
+                                                'version': result['version']}).json()
+                if result['state'] == 'closed':
+                    break
+        self.assertEqual(seen, ['root', 'alpha', 'beta', 'beta', 'nested'])
+        self.assertEqual(result['state'], 'closed')
+        self.assertEqual(result['total'], 4)
+        self.assertEqual([p['name'] for p in result['photos']], ['alpha.jpg', 'beta.jpg', 'nested.jpg'])
+        self.assertEqual(self.client.get(session_url).context['session_data']['kept_count'], 1)
+
+    def test_progressive_import_caps_queue_and_stops_fetching(self):
+        DriveConnection.objects.create(user=self.user, access_token='owner-token')
+        url = self.client.post('/drive/import/').json()['url']
+
+        def list_page(url, **kwargs):
+            start = int(kwargs['params'].get('pageToken', '0'))
+            page = MagicMock(ok=True)
+            page.json.return_value = {'nextPageToken': str(start + 16), 'files': [
+                {'id': f'photo-{index}', 'name': f'{index}.jpg', 'mimeType': 'image/jpeg'}
+                for index in range(start, start + 16)]}
+            return page
+
+        with patch('apps.home.drive_service.requests.get', side_effect=list_page) as upstream:
+            result = {'version': 0}
+            for _ in range(7):
+                result = self.client.post(url, {'action': 'step', 'version': result['version']}).json()
+            self.client.post(url, {'action': 'step'})
+        self.assertEqual(upstream.call_count, 7)
+        self.assertEqual(result['state'], 'closed')
+        self.assertEqual(result['total'], 100)
+        self.assertEqual([p['name'] for p in result['photos']], [f'{i}.jpg' for i in range(100)])
+
     def _existing_drive_import(self):
         connection = DriveConnection.objects.create(
             user=self.user, provider='google_drive', access_token='valid-token',

@@ -21,6 +21,15 @@ const history = [];  // { photo, action }
 let decideUrl = null;
 let undoUrl = null;
 let finalizeUrl = null;
+let importUrl = null;
+let importState = 'closed';
+let importVersion = 0;
+let importAfter = 0;
+let importBusy = false;
+let importStopping = false;
+let importEpoch = 0;
+let importTimer;
+
 let sessionFolderName = '';
 let pendingRequest = false;
 let isAnimating = false;
@@ -49,6 +58,10 @@ document.addEventListener('DOMContentLoaded', () => {
         undoUrl = data.undo_url || null;
         finalizeUrl = data.finalize_url || null;
         sessionFolderName = data.folder_name || '';
+        importUrl = data.import_url || null;
+        importState = data.import_state || 'closed';
+        importVersion = data.import_version || 0;
+        if (importUrl) importAfter = Math.max(0, ...PHOTOS.map(photo => photo.id), ...((data.history || []).map(entry => entry.photo.id)));
         if (Array.isArray(data.history)) {
             history.push(...data.history);
         }
@@ -71,7 +84,76 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     updateUI();
     loadPhoto(0);
+    if (importUrl) {
+        refreshImportControls();
+        scheduleImport();
+        document.addEventListener('visibilitychange', scheduleImport);
+        window.addEventListener('pageshow', scheduleImport);
+        window.addEventListener('pagehide', () => clearTimeout(importTimer));
+    }
 });
+
+function refreshImportControls() {
+    const controls = document.getElementById('import-controls');
+    if (!controls) return;
+    controls.hidden = importState === 'closed';
+    const retry = document.getElementById('import-retry');
+    const stop = document.getElementById('import-stop');
+    retry.hidden = importState !== 'failed';
+    retry.disabled = importBusy || importStopping;
+    stop.disabled = importStopping;
+    stop.textContent = importState === 'failed' ? 'Continue with loaded photos' : 'Stop loading';
+    document.getElementById('import-message').textContent = importState === 'failed'
+        ? 'Couldn’t load more photos.' : currentIndex >= PHOTOS.length ? 'Finding more photos…' : '';
+    document.querySelectorAll('[onclick="handleFinalize()"]').forEach(el => {
+        el.disabled = importState !== 'closed';
+    });
+}
+
+function scheduleImport() {
+    clearTimeout(importTimer);
+    if (importUrl && importState === 'loading' && !importBusy && !importStopping && !document.hidden) {
+        importTimer = setTimeout(() => advanceImport('step'), 150);
+    }
+}
+
+async function advanceImport(action) {
+    if (!importUrl || importStopping || (importBusy && action !== 'stop')) return;
+    clearTimeout(importTimer);
+    const epoch = ++importEpoch;
+    if (action === 'stop') importStopping = true;
+    else importBusy = true;
+    refreshImportControls();
+    try {
+        const data = await drivePicker.post(importUrl, { action, after: importAfter, version: importVersion });
+        if (epoch !== importEpoch) return;
+        const wasWaiting = currentIndex >= PHOTOS.length;
+        for (const photo of data.photos) {
+            if (!PHOTOS.some(existing => existing.id === photo.id) && !history.some(entry => entry.photo.id === photo.id)) {
+                PHOTOS.push(photo);
+            }
+            importAfter = Math.max(importAfter, photo.id);
+        }
+        importVersion = data.version;
+        importState = data.state;
+        TOTAL = data.total;
+        if (wasWaiting || card?.hidden) loadPhoto(currentIndex);
+        updateUI();
+    } catch {
+        if (epoch === importEpoch) {
+            importState = 'failed';
+            updateUI();
+        }
+    } finally {
+        if (epoch === importEpoch) {
+            importBusy = false;
+            importStopping = false;
+            refreshImportControls();
+            scheduleImport();
+        }
+    }
+}
+
 
 // ── Zoom controls ────────────────────────────────────────────
 function updateZoomUI() {
@@ -92,7 +174,16 @@ function adjustZoom(delta) {
 // ── Load photo ──────────────────────────────────────────────
 function loadPhoto(idx) {
     if (!img) return;
-    if (idx >= PHOTOS.length) { showDoneState(); return; }
+    if (card) card.hidden = idx >= PHOTOS.length && importState !== 'closed';
+    for (const id of ['btn-keep', 'btn-trash']) {
+        const control = document.getElementById(id);
+        if (control) control.disabled = idx >= PHOTOS.length;
+    }
+    if (importUrl) refreshImportControls();
+    if (idx >= PHOTOS.length) {
+        if (importState === 'closed' && !pendingRequest && !isAnimating) showDoneState();
+        return;
+    }
     zoomLevel = MIN_ZOOM;
     updateZoomUI();
     const p = PHOTOS[idx];
@@ -163,11 +254,11 @@ async function handleDecision(action) {
         keptCount = result.kept_count;
         trashedCount = result.trashed_count;
         spaceClearedMB = result.space_cleared_mb;
-        TOTAL = result.total;
+        TOTAL = importUrl ? Math.max(TOTAL, result.total) : result.total;
     }
-    if ((shouldSave && !result) || currentIndex >= PHOTOS.length) loadPhoto(currentIndex);
     pendingRequest = false;
     isAnimating = false;
+    if ((shouldSave && !result) || currentIndex >= PHOTOS.length) loadPhoto(currentIndex);
     if (btnUndo) btnUndo.disabled = history.length === 0;
     updateUI();
 }
@@ -223,6 +314,11 @@ async function handleUndo() {
 function updateUI() {
     const done = keptCount + trashedCount;
     const remaining = TOTAL - done;
+    const discovering = importState !== 'closed';
+    for (const id of ['progress-track', 'remaining-stat']) {
+        const element = document.getElementById(id);
+        if (element) element.hidden = discovering;
+    }
 
     // Stats sidebar
     const filesRemainingEl = document.getElementById('files-remaining');
@@ -230,12 +326,12 @@ function updateUI() {
     const keepCountEl = document.getElementById('keep-count-text');
     const trashCountEl = document.getElementById('trash-count-text');
     if (filesRemainingEl) filesRemainingEl.textContent = remaining;
-    if (progressTextEl) progressTextEl.textContent = `${done} / ${TOTAL}`;
+    if (progressTextEl) progressTextEl.textContent = discovering ? `${done} reviewed` : `${done} / ${TOTAL}`;
     if (keepCountEl) keepCountEl.textContent = `✓ ${keptCount} kept`;
     if (trashCountEl) trashCountEl.textContent = `✗ ${trashedCount} trashed`;
 
     // Progress bar
-    const pct = (done / TOTAL) * 100;
+    const pct = TOTAL ? (done / TOTAL) * 100 : 0;
     const progressBar = document.getElementById('progress-bar');
     if (progressBar) progressBar.style.width = `${pct}%`;
 
@@ -259,7 +355,7 @@ function updateUI() {
 
     // Mobile remaining
     const mobileRem = document.getElementById('mobile-remaining');
-    if (mobileRem) mobileRem.textContent = `${remaining} remaining`;
+    if (mobileRem) mobileRem.textContent = discovering ? `${done} reviewed` : `${remaining} remaining`;
 
     // History list
     updateHistory();
@@ -269,6 +365,11 @@ function updateUI() {
     const modalSpace = document.getElementById('modal-space');
     if (modalTrashCount) modalTrashCount.textContent = `${trashedCount} file${trashedCount !== 1 ? 's' : ''}`;
     if (modalSpace) modalSpace.textContent = mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(1)} MB`;
+}
+
+function escapeMarkup(value) {
+    return String(value ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 // ── History list ─────────────────────────────────────────────
@@ -285,17 +386,12 @@ function updateHistory() {
     // Show last 5 in reverse
     [...history].reverse().slice(0, 5).forEach(({ photo, action }) => {
         const isTrash = action === 'trash';
-        const escapedName = String(photo.name || '')
-            .replace(/&/g, '&amp;')
-            .replace(/"/g, '&quot;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;');
         const li = document.createElement('li');
         li.className = 'px-4 py-2.5 flex items-center gap-3';
         li.innerHTML = `
-    <img src="${photo.src}" alt="${escapedName}" class="w-9 h-9 rounded-lg object-cover flex-shrink-0 border border-slate-100">
+    <img src="${escapeMarkup(photo.src)}" alt="${escapeMarkup(photo.name)}" class="w-9 h-9 rounded-lg object-cover flex-shrink-0 border border-slate-100">
     <div class="flex-1 min-w-0">
-        <p class="text-xs font-medium text-slate-700 truncate">${photo.name}</p>
+        <p class="text-xs font-medium text-slate-700 truncate">${escapeMarkup(photo.name)}</p>
         <p class="text-[10px] text-slate-400">${photo.size}</p>
     </div>
     <div class="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center ${isTrash ? 'bg-red-100' : 'bg-emerald-100'}">
@@ -317,7 +413,7 @@ function showDoneState() {
             ? `${(spaceClearedMB / 1024).toFixed(1)} GB`
             : `${spaceClearedMB.toFixed(1)} MB`;
         const subtitle = sessionFolderName
-            ? `Finished triaging <span class="font-semibold text-slate-700">${sessionFolderName}</span> (${TOTAL} files).`
+            ? `Finished triaging <span class="font-semibold text-slate-700">${escapeMarkup(sessionFolderName)}</span> (${TOTAL} files).`
             : `You've triaged all ${TOTAL} photos.`;
         cardWrapper.innerHTML = `
     <div class="w-full max-w-md flex flex-col items-center justify-center text-center rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-200/80 p-8 space-y-5">
@@ -376,7 +472,7 @@ function selectFolder(el) {
 
 // ── Finalize modal ───────────────────────────────────────────
 function handleFinalize() {
-    if (pendingRequest || isAnimating) return;
+    if (importState !== 'closed' || pendingRequest || isAnimating) return;
     document.getElementById('finalize-modal').classList.remove('hidden');
 }
 function closeModal() {
@@ -384,7 +480,7 @@ function closeModal() {
 }
 
 // ── New session modal ────────────────────────────────────────
-let driveFoldersLoaded = false;
+
 
 function setNewSessionSource(source) {
     const sourceInput = document.getElementById('new-session-source');
@@ -392,7 +488,6 @@ function setNewSessionSource(source) {
     const demoFields = document.getElementById('demo-source-fields');
     const tabDrive = document.getElementById('tab-source-drive');
     const tabDemo = document.getElementById('tab-source-demo');
-    const folderSelect = document.getElementById('drive-folder-select');
     const folderNameInput = document.getElementById('new-folder-name');
 
     if (sourceInput) sourceInput.value = source;
@@ -401,72 +496,33 @@ function setNewSessionSource(source) {
         if (demoFields) demoFields.classList.add('hidden');
         if (tabDrive) tabDrive.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white transition';
         if (tabDemo) tabDemo.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100 transition';
-        if (folderSelect) folderSelect.required = true;
         if (folderNameInput) folderNameInput.required = false;
-        loadDriveFolders();
+        drivePicker.open();
     } else {
         if (driveFields) driveFields.classList.add('hidden');
         if (demoFields) demoFields.classList.remove('hidden');
         if (tabDemo) tabDemo.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white transition';
         if (tabDrive) tabDrive.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100 transition';
-        if (folderSelect) folderSelect.required = false;
         if (folderNameInput) folderNameInput.required = true;
-    }
-}
-
-async function loadDriveFolders() {
-    const select = document.getElementById('drive-folder-select');
-    const status = document.getElementById('drive-folders-status');
-    const hiddenName = document.getElementById('drive-folder-name');
-    if (!select || driveFoldersLoaded) return;
-
-    if (status) status.textContent = 'Loading your Google Drive folders…';
-    try {
-        const resp = await fetch('/drive/folders/');
-        const data = await resp.json();
-        if (!resp.ok || !data.ok) {
-            if (status) status.textContent = data.error || 'Failed to load folders.';
-            return;
-        }
-        select.innerHTML = '';
-        data.folders.forEach(folder => {
-            const opt = document.createElement('option');
-            opt.value = folder.id;
-            opt.textContent = folder.name;
-            select.appendChild(opt);
-        });
-        if (data.folders.length > 0 && hiddenName) {
-            hiddenName.value = data.folders[0].name;
-        }
-        select.onchange = () => {
-            if (hiddenName && select.selectedOptions[0]) {
-                hiddenName.value = select.selectedOptions[0].textContent;
-            }
-        };
-        driveFoldersLoaded = true;
-        if (status) status.textContent = `${data.folders.length} folder(s) available`;
-    } catch {
-        if (status) status.textContent = 'Network error loading Drive folders.';
+        drivePicker.close();
+        document.getElementById('new-session-submit').textContent = 'Create Session';
+        document.getElementById('new-session-submit').disabled = false;
     }
 }
 
 function openNewSessionModal() {
     const modal = document.getElementById('new-session-modal');
-    if (modal) {
-        modal.classList.remove('hidden');
-        const folderSelect = document.getElementById('drive-folder-select');
-        if (folderSelect) {
-            setNewSessionSource('google_drive');
-        } else {
-            const input = document.getElementById('new-folder-name');
-            if (input) input.focus();
-        }
-    }
+    if (!modal || modal.open) return;
+    modal.showModal();
+    setNewSessionSource(document.getElementById('drive-source-fields') ? 'google_drive' : 'demo');
 }
+
 function closeNewSessionModal() {
+    if (drivePicker.cancelStart()) return;
     const modal = document.getElementById('new-session-modal');
-    if (modal) modal.classList.add('hidden');
+    if (modal?.open) modal.close();
 }
+
 function showToast(message) {
     const existing = document.getElementById('cull-toast');
     if (existing) existing.remove();
@@ -482,7 +538,7 @@ function showToast(message) {
 }
 
 async function confirmFinalize() {
-    if (pendingRequest || isAnimating) return;
+    if (importState !== 'closed' || pendingRequest || isAnimating) return;
     closeModal();
 
     if (finalizeUrl) {

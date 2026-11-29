@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.contrib import messages
+from django.core import signing
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Count, Q, Subquery, Sum
@@ -15,7 +16,7 @@ from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from .drive_service import (
     DriveAPIError,
@@ -25,10 +26,14 @@ from .drive_service import (
     is_google_oauth_configured,
     is_real_connection,
     list_drive_folders,
+    list_drive_children,
+    FOLDER_MIME,
+    valid_drive_id,
+    drive_photo_page,
     sync_folder_files,
     trash_drive_file,
 )
-from .models import CullSession, DriveConnection, MediaFile, SwipeDecision
+from .models import CullSession, DriveConnection, DriveImport, MediaFile, SwipeDecision
 from .services import populate_demo_files
 
 
@@ -93,11 +98,16 @@ def _render_home(request, active_session=None):
         active_session = next((s for s in sessions if s.status == 'active'), sessions[0])
 
     session_data = None
+    discovery = None
     if active_session is not None:
+        # Read discovery first. If a batch lands after this snapshot, the next request
+        # catches up rather than rendering a closed import with an incomplete deck.
+        discovery = getattr(active_session, 'drive_import', None)
         stats = _session_stats(active_session, request.user)
         undecided_files = [
             _serialize_media_file(mf)
-            for mf in active_session.media_files.all()
+            for mf in (active_session.media_files.order_by('pk') if discovery
+                       else active_session.media_files.all())
             if mf.id not in stats['decided_ids']
         ]
         session_data = {
@@ -114,6 +124,11 @@ def _render_home(request, active_session=None):
             'undo_url': f'/session/{active_session.id}/undo/',
             'finalize_url': f'/session/{active_session.id}/finalize/',
         }
+
+    if discovery is not None:
+        session_data['import_state'] = discovery.state
+        session_data['import_version'] = discovery.version
+        session_data['import_url'] = reverse('drive_import_step', args=[discovery.pk])
 
     user_drive_connection = DriveConnection.objects.filter(
         user=request.user,
@@ -251,8 +266,9 @@ def decide_file(request, session_id):
         defaults={'decision': decision},
     )
 
+    discovery_open = _discovery_open(session)
     stats = _session_stats(session, request.user)
-    if stats['remaining'] == 0 and session.status == 'active':
+    if stats['remaining'] == 0 and session.status == 'active' and not discovery_open:
         session.status = 'completed'
         session.completed_at = timezone.now()
         session.save(update_fields=['status', 'completed_at'])
@@ -306,6 +322,8 @@ def undo_decision(request, session_id):
 @require_POST
 def finalize_session(request, session_id):
     session = get_object_or_404(CullSession, pk=session_id, user=request.user)
+    if _discovery_open(session):
+        return JsonResponse({'ok': False, 'error': 'Stop loading or wait for discovery to finish.'}, status=409)
     trashed_decisions = SwipeDecision.objects.filter(
         session=session,
         user=request.user,
@@ -590,6 +608,171 @@ def google_drive_disconnect(request):
     )
     messages.info(request, 'Google Drive disconnected.')
     return redirect('home')
+
+
+def _picker_salt(connection):
+    return f'drive-picker:{connection.pk}:{connection.connected_at.isoformat()}'
+
+
+def _picker_folder(connection, key):
+    folder = signing.loads(key, salt=_picker_salt(connection)) if key else 'root'
+    if not valid_drive_id(folder):
+        raise signing.BadSignature('Invalid folder')
+    return folder
+
+
+def _discovery_open(session):
+    return DriveImport.objects.filter(session=session, state__in=('loading', 'failed')).exists()
+
+
+@login_required
+@require_POST
+def drive_import_start(request):
+    connection = DriveConnection.objects.filter(user=request.user, provider='google_drive', is_active=True).first()
+    if not is_real_connection(connection):
+        return JsonResponse({'error': 'Reconnect Google Drive first.'}, status=400)
+    try:
+        folder = _picker_folder(connection, request.POST.get('folder', ''))
+    except signing.BadSignature:
+        return JsonResponse({'error': 'Choose a folder from My Drive.'}, status=400)
+    recursive = request.POST.get('recursive') == '1'
+    if folder == 'root' and recursive and request.POST.get('confirm_root') != '1':
+        return JsonResponse({'error': 'Confirm searching all of My Drive first.'}, status=400)
+    job = DriveImport.objects.create(connection=connection, folder_id=folder,
+                                     folder_name=(request.POST.get('name') or 'My Drive')[:255],
+                                     recursive=recursive, cursor={'folders': [folder]})
+    return JsonResponse({'url': reverse('drive_import_step', args=[job.pk]), 'version': job.version})
+
+
+def _import_reply(job, after=0):
+    session = job.session
+    photos = []
+    if session:
+        photos = [_serialize_media_file(photo) for photo in session.media_files.filter(pk__gt=after)
+                  .exclude(swipe_decisions__session=session).order_by('pk')]
+    return JsonResponse({
+        'state': job.state, 'version': job.version, 'photos': photos,
+        'session_url': reverse('session_detail', args=[session.pk]) if session else None,
+        'total': session.total_files if session else 0,
+    })
+
+
+def _close_import(job):
+    job.state = 'closed'
+    job.save(update_fields=['state'])
+    if job.session:
+        stats = _session_stats(job.session, job.connection.user)
+        if stats['remaining'] == 0:
+            CullSession.objects.filter(pk=job.session_id, status='active').update(
+                status='completed', completed_at=timezone.now())
+
+
+@login_required
+@require_POST
+def drive_import_step(request, import_id):
+    job = get_object_or_404(DriveImport.objects.select_related('connection', 'session'),
+                            pk=import_id, connection__user=request.user)
+    action = request.POST.get('action')
+    try:
+        after = max(0, min(int(request.POST.get('after', 0)), 2**63 - 1))
+        version = int(request.POST.get('version', job.version))
+    except ValueError:
+        return JsonResponse({'error': 'Invalid import position.'}, status=400)
+    if action in ('stop', 'cancel'):
+        with transaction.atomic():
+            # Write first: serialize against an in-flight batch without holding a lock during Drive calls.
+            updated = DriveImport.objects.filter(pk=job.pk, state__in=('loading', 'failed'))
+            if action == 'cancel':
+                updated = updated.filter(session__isnull=True)
+            if updated.update(state='closed'):
+                job.refresh_from_db()
+                _close_import(job)
+        job.refresh_from_db()
+        return _import_reply(job, after)
+    if action not in ('step', 'retry'):
+        return JsonResponse({'error': 'Invalid import action.'}, status=400)
+    if job.version != version or job.state == 'closed' or (job.state == 'failed' and action != 'retry'):
+        return _import_reply(job, after)
+
+    cursor = job.cursor
+    folders = cursor['folders']
+    folder = folders[0]
+    token = cursor.get('page')
+    children_phase = cursor.get('children', False)
+    photos = []
+    try:
+        if children_phase:
+            children, next_page = list_drive_children(job.connection, folder, token, folders_only=True)
+            folders.extend(item['id'] for item in children if valid_drive_id(item['id']))
+        else:
+            photos, next_page = drive_photo_page(job.connection, folder, token)
+        if next_page:
+            cursor['page'] = next_page
+        elif job.recursive and not children_phase:
+            cursor.update(page=None, children=True)
+        else:
+            folders.pop(0)
+            cursor.update(page=None, children=False)
+    except DriveAPIError:
+        DriveImport.objects.filter(pk=job.pk, version=version, state=job.state).update(state='failed', version=version + 1)
+        job.refresh_from_db()
+        return _import_reply(job, after)
+
+    with transaction.atomic():
+        won = DriveImport.objects.filter(pk=job.pk, version=version, state=job.state).update(
+            version=version + 1, state='loading', cursor=cursor)
+        job.refresh_from_db()
+        if not won:
+            return _import_reply(job, after)
+        if photos and not job.session_id:
+            job.session = CullSession.objects.create(user=request.user, drive_connection=job.connection,
+                                                      folder_name=job.folder_name, folder_id=job.folder_id)
+            job.save(update_fields=['session'])
+        total = job.session.total_files if job.session else 0
+        for drive_id, fields in photos:
+            if total >= 100:
+                break
+            _, created = MediaFile.objects.get_or_create(session=job.session, drive_file_id=drive_id, defaults=fields)
+            total += int(created)
+        if job.session and job.session.total_files != total:
+            job.session.total_files = total
+            job.session.save(update_fields=['total_files'])
+        if total >= 100 or not folders:
+            _close_import(job)
+    return _import_reply(job, after)
+
+
+@login_required
+@require_GET
+def google_drive_contents(request):
+    connection = DriveConnection.objects.filter(user=request.user, provider='google_drive', is_active=True).first()
+    if not is_real_connection(connection):
+        return JsonResponse({'error': 'Google Drive is not connected.'}, status=400)
+
+    salt = _picker_salt(connection)
+    try:
+        folder_id = _picker_folder(connection, request.GET.get('folder', ''))
+    except signing.BadSignature:
+        return JsonResponse({'error': 'Choose a folder from My Drive.'}, status=400)
+    try:
+        files, next_page = list_drive_children(connection, folder_id, request.GET.get('page'),
+                                              folders_only=request.GET.get('folders') == '1')
+    except DriveAPIError:
+        return JsonResponse({'error': 'Could not load this folder. Try again or reconnect Google Drive.'}, status=502)
+
+    items = []
+    for item in files:
+        entry = {'id': item['id'], 'name': item['name'], 'folder': item['mimeType'] == FOLDER_MIME}
+        if entry['folder']:
+            if not valid_drive_id(entry['id']):
+                continue
+            entry['key'] = signing.dumps(entry['id'], salt=salt)
+        else:
+            thumbnail = item.get('thumbnailLink', '')
+            if thumbnail.startswith('https://'):
+                entry['thumbnail'] = thumbnail
+        items.append(entry)
+    return JsonResponse({'items': items, 'next': next_page})
 
 
 @login_required

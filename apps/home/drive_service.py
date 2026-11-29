@@ -130,6 +130,40 @@ def list_drive_folders(connection, page_size=50):
     return folders
 
 
+FOLDER_MIME = 'application/vnd.google-apps.folder'
+
+
+def valid_drive_id(value):
+    return isinstance(value, str) and len(value) <= 255 and value.isascii() and value.replace('-', '').replace('_', '').isalnum()
+
+
+def list_drive_children(connection, folder_id, page_token=None, *, folders_only=False):
+    mime_filter = f"mimeType = '{FOLDER_MIME}'"
+    if not folders_only:
+        mime_filter = f"({mime_filter} or mimeType contains 'image/')"
+    params = {
+        'q': f"'{folder_id}' in parents and trashed = false and ({mime_filter})",
+        'fields': 'nextPageToken,files(id,name,mimeType,thumbnailLink)',
+        'orderBy': 'name' if folders_only else 'createdTime desc',
+        'pageSize': 60,
+        'corpora': 'user',
+        'spaces': 'drive',
+    }
+    if page_token:
+        params['pageToken'] = page_token
+    try:
+        response = requests.get(GOOGLE_DRIVE_FILES_URL, headers=_drive_headers(connection),
+                                params=params, timeout=REQUEST_TIMEOUT)
+        if not response.ok:
+            raise DriveAPIError('Could not list this Google Drive folder.')
+        payload = response.json()
+    except (requests.RequestException, ValueError) as exc:
+        raise DriveAPIError('Could not list this Google Drive folder.') from exc
+    files = [item for item in payload.get('files', []) if item['mimeType'] == FOLDER_MIME
+             or (not folders_only and item['mimeType'].startswith('image/'))]
+    return files, payload.get('nextPageToken')
+
+
 def _parse_drive_datetime(raw_value):
     if not raw_value:
         return None
@@ -141,6 +175,45 @@ def _parse_drive_datetime(raw_value):
         return timezone.make_aware(dt)
     except ValueError:
         return None
+
+
+def drive_photo_fields(item):
+    meta = item.get('imageMediaMetadata') or {}
+    size = int(item.get('size') or 0)
+    return {
+        'file_name': item.get('name', 'Untitled')[:255],
+        'file_type': 'photo',
+        'mime_type': item.get('mimeType', 'image/jpeg')[:100],
+        'file_size_mb': Decimal(f'{size / (1024 * 1024):.2f}'),
+        'width': meta.get('width'),
+        'height': meta.get('height'),
+        'taken_at': _parse_drive_datetime(meta.get('time')) or _parse_drive_datetime(item.get('createdTime')),
+        'thumbnail_url': item.get('thumbnailLink') or '',
+    }
+
+
+def drive_photo_page(connection, folder_id, token):
+    params = {
+        'q': f"'{folder_id}' in parents and trashed = false and mimeType contains 'image/'",
+        'fields': 'nextPageToken,files(id,name,mimeType,size,imageMediaMetadata(width,height,time),createdTime)',
+        'orderBy': 'createdTime desc,name',
+        'pageSize': 16,
+        'corpora': 'user',
+        'spaces': 'drive',
+    }
+    if token:
+        params['pageToken'] = token
+    try:
+        response = requests.get(GOOGLE_DRIVE_FILES_URL, headers=_drive_headers(connection),
+                                params=params, timeout=REQUEST_TIMEOUT)
+        if not response.ok:
+            raise DriveAPIError('Could not load more Drive photos.')
+        data = response.json()
+    except (requests.RequestException, ValueError) as exc:
+        raise DriveAPIError('Could not load more Drive photos.') from exc
+    photos = [(item['id'], drive_photo_fields(item)) for item in data.get('files', [])
+              if item.get('mimeType', '').startswith('image/')]
+    return photos, data.get('nextPageToken')
 
 
 def sync_folder_files(connection, session, folder_id, max_files=100):
@@ -175,25 +248,8 @@ def sync_folder_files(connection, session, folder_id, max_files=100):
             break
 
         for item in files:
-            meta = item.get('imageMediaMetadata') or {}
-            size_bytes = int(item['size']) if item.get('size') else 0
-            size_mb = Decimal(f'{size_bytes / (1024 * 1024):.2f}') if size_bytes else Decimal('0.00')
-            taken_at = _parse_drive_datetime(meta.get('time')) or _parse_drive_datetime(item.get('createdTime'))
-
-            MediaFile.objects.update_or_create(
-                session=session,
-                drive_file_id=item['id'],
-                defaults={
-                    'file_name': item.get('name', 'Untitled')[:255],
-                    'file_type': 'photo',
-                    'mime_type': item.get('mimeType', 'image/jpeg')[:100],
-                    'file_size_mb': size_mb,
-                    'width': meta.get('width'),
-                    'height': meta.get('height'),
-                    'taken_at': taken_at,
-                    'thumbnail_url': item.get('thumbnailLink') or '',
-                },
-            )
+            MediaFile.objects.update_or_create(session=session, drive_file_id=item['id'],
+                                               defaults=drive_photo_fields(item))
             synced_count += 1
 
         page_token = payload.get('nextPageToken')

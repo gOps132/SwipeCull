@@ -58,6 +58,17 @@ class CullSession(models.Model):
         return f"{self.user.username} / {self.folder_name} ({self.status})"
 
 
+class DriveImport(models.Model):
+    connection = models.ForeignKey(DriveConnection, on_delete=models.CASCADE)
+    session = models.OneToOneField(CullSession, on_delete=models.CASCADE, null=True, related_name='drive_import')
+    folder_name = models.CharField(max_length=255)
+    folder_id = models.CharField(max_length=255)
+    recursive = models.BooleanField(default=False)
+    cursor = models.JSONField(default=dict)
+    state = models.CharField(max_length=12, default='loading')
+    version = models.PositiveIntegerField(default=0)
+
+
 class MediaFile(models.Model):
     """A file within a cull session — supports photos, videos, documents, and audio."""
 

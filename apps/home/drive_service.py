@@ -223,16 +223,16 @@ def fetch_drive_file_preview(connection, drive_file_id):
 
 def trash_drive_file(connection, drive_file_id):
     """Move a file to Google Drive Trash (recoverable by user in Drive)."""
-    headers = _drive_headers(connection)
     url = f'{GOOGLE_DRIVE_FILES_URL}/{drive_file_id}'
-    resp = requests.patch(
-        url,
-        headers=headers,
-        json={'trashed': True},
-        timeout=REQUEST_TIMEOUT,
-    )
-    if resp.status_code == 404:
-        return True
+    try:
+        resp = requests.patch(
+            url,
+            headers=_drive_headers(connection),
+            json={'trashed': True},
+            timeout=REQUEST_TIMEOUT,
+        )
+    except requests.RequestException as exc:
+        raise DriveAPIError('Could not confirm Google Drive cleanup. Please retry.') from exc
     if not resp.ok:
         raise DriveAPIError(f'Failed to trash Drive file {drive_file_id} ({resp.status_code}): {resp.text}')
     return True

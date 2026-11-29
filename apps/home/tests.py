@@ -24,7 +24,7 @@ class HomeSwipeFlowTests(TestCase):
         )
         self.file1 = MediaFile.objects.create(
             session=self.session,
-            drive_file_id='f-1',
+            drive_file_id='demo-1',
             file_name='IMG_01.jpg',
             file_size_mb='4.00',
             width=4000,
@@ -32,7 +32,7 @@ class HomeSwipeFlowTests(TestCase):
         )
         self.file2 = MediaFile.objects.create(
             session=self.session,
-            drive_file_id='f-2',
+            drive_file_id='demo-2',
             file_name='IMG_02.jpg',
             file_size_mb='2.50',
             width=3000,
@@ -422,6 +422,66 @@ class GoogleDriveIntegrationTests(TestCase):
         self.assertFalse(MediaFile.objects.filter(drive_file_id='new-file').exists())
         self.assertTrue(original.media_files.filter(pk=media.pk).exists())
         self.assertTrue(SwipeDecision.objects.filter(pk=decision.pk, media_file=media).exists())
+
+    def _mark_drive_file_for_cleanup(self):
+        session, media, decision = self._existing_drive_import()
+        media.file_size_mb = '3.00'
+        media.save(update_fields=['file_size_mb'])
+        decision.decision = 'trash'
+        decision.save(update_fields=['decision'])
+        return session, media, decision
+
+    def test_finalize_preserves_drive_decision_after_disconnect(self):
+        session, media, decision = self._mark_drive_file_for_cleanup()
+        self.client.post(reverse('google_drive_disconnect'))
+
+        with patch('apps.home.drive_service.requests.patch') as remote_trash:
+            response = self.client.post(reverse('finalize_session', args=[session.pk]))
+
+        remote_trash.assert_not_called()
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data['deleted_count'], 0)
+        self.assertEqual(data['freed_mb'], 0)
+        self.assertEqual(data['trashed_count'], 1)
+        self.assertTrue(data['drive_errors'])
+        self.assertFalse(data['drive_synced'])
+        self.assertTrue(session.media_files.filter(pk=media.pk).exists())
+        self.assertTrue(session.swipe_decisions.filter(pk=decision.pk).exists())
+
+    def test_finalize_retries_only_unconfirmed_drive_files(self):
+        session, retained, decision = self._mark_drive_file_for_cleanup()
+        confirmed = MediaFile.objects.create(
+            session=session, drive_file_id='confirmed-file', file_name='Confirmed.jpg', file_size_mb='2.00',
+        )
+        SwipeDecision.objects.create(media_file=confirmed, session=session, user=self.user, decision='trash')
+        url = reverse('finalize_session', args=[session.pk])
+
+        def trash_response(url, **kwargs):
+            if url.endswith('/shared-file'):
+                return MagicMock(ok=False, status_code=404, text='Not found')
+            return MagicMock(ok=True, status_code=200)
+
+        with patch('apps.home.drive_service.requests.patch', side_effect=trash_response) as remote_trash:
+            first = self.client.post(url).json()
+        self.assertEqual(remote_trash.call_count, 2)
+        self.assertEqual(first['deleted_count'], 1)
+        self.assertEqual(first['freed_mb'], 2)
+        self.assertEqual(first['trashed_count'], 1)
+        self.assertEqual(first['total'], 1)
+        self.assertEqual(len(first['drive_errors']), 1)
+        self.assertFalse(session.media_files.filter(pk=confirmed.pk).exists())
+        self.assertTrue(session.media_files.filter(pk=retained.pk).exists())
+        self.assertTrue(session.swipe_decisions.filter(pk=decision.pk).exists())
+
+        with patch('apps.home.drive_service.requests.patch', return_value=MagicMock(ok=True, status_code=200)) as remote_trash:
+            second = self.client.post(url).json()
+        remote_trash.assert_called_once()
+        self.assertTrue(remote_trash.call_args.args[0].endswith('/shared-file'))
+        self.assertEqual(second['deleted_count'], 1)
+        self.assertEqual(second['freed_mb'], 3)
+        self.assertEqual(second['drive_errors'], [])
+        self.assertFalse(session.media_files.exists())
 
     def test_create_session_from_google_drive_and_preview_and_finalize_trash(self):
         conn = DriveConnection.objects.create(

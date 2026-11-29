@@ -1,0 +1,33 @@
+<style>
+#new-session-modal { width: min(94vw, 26rem); max-width: none; max-height: 94dvh; padding: 0; border: 0; border-radius: 1rem; background: #fff; color: #0f172a; box-shadow: 0 24px 64px #0f172a40; }
+#new-session-modal::backdrop { background: #0f172a66; backdrop-filter: blur(5px); }
+#new-session-modal.drive-open { width: min(94vw, 64rem); }
+#drive-path { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .4rem 0; overflow-wrap: anywhere; }
+#drive-source-fields button { padding: .35rem .55rem; border-radius: .4rem; font-size: .85rem; text-align: left; }
+#drive-source-fields button:hover, #drive-tree [aria-current="location"] { background: #64748b25; }
+.drive-browser { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); border: 1px solid #64748b44; border-radius: .75rem; }
+#drive-tree, #drive-contents { height: min(49dvh, 30rem); overflow: auto; padding: .65rem; }
+#drive-tree { border-right: 1px solid #64748b44; }
+#drive-tree ul { padding-left: .6rem; }
+#drive-tree li { overflow-wrap: anywhere; }
+#drive-tree-toggle { display: none; }
+#drive-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: .6rem; }
+.drive-tile { display: grid; align-content: start; gap: .35rem; text-align: center !important; font-size: .8rem; overflow-wrap: anywhere; padding: .35rem; }
+.drive-tile-preview { display: grid; place-items: center; position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: .4rem; background: #64748b18; color: #64748b; }
+.drive-tile-preview svg { width: 2rem; height: 2rem; }
+.drive-tile-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#drive-status-message { font-size: .82rem; padding-top: .4rem; }
+@media (max-width: 639px) {
+    #new-session-modal.drive-open { width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+    .drive-browser { grid-template-columns: minmax(0, 1fr); }
+    #drive-tree-toggle { display: inline-block; }
+    #drive-tree { display: none; border: 0; }
+    .drive-browser.folders-open #drive-tree { display: block; }
+    .drive-browser.folders-open #drive-contents { display: none; }
+}
+
+#drive-source-fields.drive-starting .drive-browser, #drive-source-fields.drive-starting #drive-path, #drive-source-fields.drive-starting #drive-tree-toggle { pointer-events: none; opacity: .55; }
+#new-session-modal [hidden] { display: none !important; }
+
+html.dark #new-session-modal { background: #0f172a; color: #e2e8f0; }
+</style>

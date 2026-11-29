@@ -8,6 +8,7 @@ from uuid import uuid4
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.db.models import Count, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
@@ -173,16 +174,16 @@ def create_session(request):
             messages.error(request, 'Please connect your Google Drive account first.')
             return redirect('home')
 
-        session = CullSession.objects.create(
-            user=request.user,
-            drive_connection=connection,
-            folder_name=folder_name[:255],
-            folder_id=drive_folder_id[:255],
-        )
         try:
-            synced = sync_folder_files(connection, session, drive_folder_id)
+            with transaction.atomic():
+                session = CullSession.objects.create(
+                    user=request.user,
+                    drive_connection=connection,
+                    folder_name=folder_name[:255],
+                    folder_id=drive_folder_id[:255],
+                )
+                synced = sync_folder_files(connection, session, drive_folder_id)
         except DriveAPIError as exc:
-            session.delete()
             messages.error(request, f'Could not sync folder from Google Drive: {exc}')
             return redirect('home')
 

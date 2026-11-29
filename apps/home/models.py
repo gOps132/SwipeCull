@@ -70,7 +70,7 @@ class MediaFile(models.Model):
     )
 
     session = models.ForeignKey(CullSession, on_delete=models.CASCADE, related_name='media_files')
-    drive_file_id = models.CharField(max_length=255, unique=True)
+    drive_file_id = models.CharField(max_length=255)
     file_name = models.CharField(max_length=255)
     file_type = models.CharField(max_length=20, choices=FILE_TYPE_CHOICES, default='photo')
     mime_type = models.CharField(max_length=100, blank=True)
@@ -83,6 +83,9 @@ class MediaFile(models.Model):
 
     class Meta:
         db_table = 'media_file'
+        constraints = [
+            models.UniqueConstraint(fields=['session', 'drive_file_id'], name='media_file_session_drive_id_uniq'),
+        ]
         ordering = ['taken_at', 'file_name']
         verbose_name = 'Media File'
         verbose_name_plural = 'Media Files'

@@ -365,6 +365,64 @@ class GoogleDriveIntegrationTests(TestCase):
         self.assertEqual(conn.access_token, 'new-token')
         self.assertEqual(mock_get.call_args.kwargs['headers']['Authorization'], 'Bearer new-token')
 
+    def _existing_drive_import(self):
+        connection = DriveConnection.objects.create(
+            user=self.user, provider='google_drive', access_token='valid-token',
+            refresh_token='refresh-123', token_expiry=timezone.now() + timedelta(hours=1),
+            is_active=True,
+        )
+        session = CullSession.objects.create(
+            user=self.user, drive_connection=connection, folder_id='original',
+            folder_name='Original', total_files=1,
+        )
+        media = MediaFile.objects.create(
+            session=session, drive_file_id='shared-file', file_name='Original.jpg',
+        )
+        decision = SwipeDecision.objects.create(
+            media_file=media, session=session, user=self.user, decision='keep',
+        )
+        return session, media, decision
+
+    def _reimport_drive_file(self, *responses):
+        with patch('apps.home.drive_service.requests.get', side_effect=responses):
+            return self.client.post(reverse('create_session'), {
+                'source': 'google_drive', 'drive_folder_id': 'new-folder',
+            })
+
+    def test_repeat_drive_import_preserves_original_session(self):
+        original, media, decision = self._existing_drive_import()
+        page = MagicMock(ok=True)
+        page.json.return_value = {'files': [{'id': 'shared-file', 'name': 'New.jpg'}]}
+
+        response = self._reimport_drive_file(page)
+
+        new_session = CullSession.objects.get(user=self.user, folder_id='new-folder')
+        self.assertRedirects(response, reverse('session_detail', args=[new_session.pk]))
+        media.refresh_from_db()
+        original.refresh_from_db()
+        self.assertEqual(media.session_id, original.pk)
+        self.assertEqual(media.file_name, 'Original.jpg')
+        self.assertEqual(original.total_files, 1)
+        self.assertTrue(original.swipe_decisions.filter(pk=decision.pk, media_file=media).exists())
+        self.assertEqual(new_session.media_files.get().drive_file_id, 'shared-file')
+        self.assertEqual(new_session.total_files, 1)
+
+    def test_later_drive_page_failure_preserves_original_session(self):
+        original, media, decision = self._existing_drive_import()
+        page = MagicMock(ok=True)
+        page.json.return_value = {
+            'files': [{'id': 'shared-file'}, {'id': 'new-file'}], 'nextPageToken': 'next',
+        }
+        error = MagicMock(ok=False, status_code=503, text='Unavailable')
+
+        response = self._reimport_drive_file(page, error)
+
+        self.assertRedirects(response, reverse('home'))
+        self.assertFalse(CullSession.objects.filter(user=self.user, folder_id='new-folder').exists())
+        self.assertFalse(MediaFile.objects.filter(drive_file_id='new-file').exists())
+        self.assertTrue(original.media_files.filter(pk=media.pk).exists())
+        self.assertTrue(SwipeDecision.objects.filter(pk=decision.pk, media_file=media).exists())
+
     def test_create_session_from_google_drive_and_preview_and_finalize_trash(self):
         conn = DriveConnection.objects.create(
             user=self.user,

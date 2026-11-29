@@ -318,14 +318,16 @@ def finalize_session(request, session_id):
     drive_errors = []
 
     for mf in trashed_files:
-        if use_drive and not mf.drive_file_id.startswith('demo-'):
+        if not mf.drive_file_id.startswith('demo-'):
+            if not use_drive:
+                drive_errors.append(f'{mf.file_name}: Reconnect Google Drive to retry cleanup.')
+                continue
             try:
                 trash_drive_file(session.drive_connection, mf.drive_file_id)
-                trashed_to_delete.append(mf)
             except DriveAPIError as exc:
                 drive_errors.append(f'{mf.file_name}: {exc}')
-        else:
-            trashed_to_delete.append(mf)
+                continue
+        trashed_to_delete.append(mf)
 
     deleted_count = len(trashed_to_delete)
     freed_mb = round(

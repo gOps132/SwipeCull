@@ -149,10 +149,41 @@ class HomeSwipeFlowTests(TestCase):
         self.assertEqual(len(decisions), 1)
         self.assertEqual(decisions[0].media_file.file_name, 'IMG_01.jpg')
         self.assertEqual(decisions[0].session.folder_name, 'Trip Photos')
-        sql = resp.context['generated_sql']
-        self.assertIn('JOIN', sql.upper())
-        self.assertIn('media_file', sql)
-        self.assertIn('cull_session', sql)
+        self.assertNotIn('generated_sql', resp.context)
+        self.assertNotContains(resp, 'Generated Django ORM SQL')
+        self.assertNotContains(resp, '1 decision\n')
+        self.assertNotContains(resp, 'aria-label="Decision log pagination"')
+
+    def test_decision_log_paginates_filtered_rows_without_limiting_totals_or_csv(self):
+        files = MediaFile.objects.bulk_create([
+            MediaFile(session=self.session, drive_file_id=f'page-{i}', file_name=f'Hike & Snow {i:02}.jpg')
+            for i in range(26)
+        ])
+        matches = SwipeDecision.objects.bulk_create([
+            SwipeDecision(media_file=photo, session=self.session, user=self.user, decision='keep')
+            for photo in files
+        ])
+        SwipeDecision.objects.filter(pk__in=[d.pk for d in matches]).update(decided_at=timezone.now())
+        SwipeDecision.objects.create(media_file=self.file1, session=self.session, user=self.user, decision='trash')
+        self.client.force_login(self.user)
+        url = reverse('decision_log')
+        filters = {'decision': 'keep', 'session': str(self.session.pk), 'q': 'Hike & Snow'}
+        expected = [d.pk for d in reversed(matches)]
+
+        first = self.client.get(url, {**filters, 'page': 'invalid'})
+        self.assertEqual([d.pk for d in first.context['decisions']], expected[:25])
+        self.assertEqual(first.context['summary']['total'], 26)
+        self.assertContains(first, 'Page 1 of 2')
+        self.assertContains(first, f'?decision=keep&amp;session={self.session.pk}&amp;q=Hike+%26+Snow&amp;page=2')
+
+        last = self.client.get(url, {**filters, 'page': 99})
+        self.assertEqual([d.pk for d in last.context['decisions']], expected[25:])
+        self.assertEqual(last.context['summary']['total'], 26)
+        self.assertContains(last, 'Page 2 of 2')
+        self.assertContains(last, f'?decision=keep&amp;session={self.session.pk}&amp;q=Hike+%26+Snow&amp;page=1')
+
+        export = self.client.get(reverse('export_decisions_csv'), {**filters, 'page': 2})
+        self.assertEqual(len(export.content.decode().splitlines()), 27)
 
     def test_sessions_with_decisions_subquery_view(self):
         empty_session = CullSession.objects.create(
@@ -264,6 +295,40 @@ class HomeSwipeFlowTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'shortcuts-modal')
         self.assertContains(resp, reverse('analytics'))
+
+    def test_home_shows_a_visible_undo_label(self):
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse('home'))
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertRegex(
+            resp.content.decode(),
+            r'(?s)<button\b[^>]*\bid="btn-undo"[^>]*>(?:(?!</button>).)*</svg>\s*Undo\s*(?:<kbd\b|</button>)',
+        )
+
+    def test_home_places_zoom_controls_with_the_photo(self):
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse('home'))
+
+        self.assertContains(resp, 'aria-label="Photo zoom"')
+        self.assertLess(resp.content.index(b'id="btn-zoom-in"'), resp.content.index(b'id="btn-trash"'))
+
+    def test_home_distinguishes_marked_files_from_freed_storage(self):
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse('home'))
+
+        self.assertContains(resp, 'Size marked for trash')
+        self.assertNotContains(resp, 'Drive storage used')
+        self.assertNotContains(resp, 'Session Time')
+        self.assertNotContains(resp, 'permanently move')
+
+    def test_home_without_sessions_labels_the_demo_deck(self):
+        CullSession.objects.filter(user=self.user).delete()
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse('home'))
+
+        self.assertContains(resp, 'Sample photos')
+        self.assertNotContains(resp, 'selectFolder(')
 
     def test_profile_and_settings_render_unified_nav_and_favicon(self):
         self.client.force_login(self.user)

@@ -8,6 +8,7 @@ from uuid import uuid4
 from django.conf import settings
 from django.contrib import messages
 from django.core import signing
+from django.core.paginator import Paginator
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Count, Q, Subquery, Sum
@@ -419,16 +420,16 @@ def decision_log(request):
             Decimal('0.00'),
         ),
     )
+    page = Paginator(decisions, 25).get_page(request.GET.get('page'))
     user_sessions = CullSession.objects.filter(user=request.user).order_by('-created_at')
     return render(
         request,
         'home/decision_log.html',
         {
-            'decisions': decisions,
+            'decisions': page,
             'summary': summary,
             'user_sessions': user_sessions,
             'filters': filters,
-            'generated_sql': str(decisions.query),
         },
     )
 

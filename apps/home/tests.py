@@ -265,6 +265,40 @@ class HomeSwipeFlowTests(TestCase):
         self.assertContains(resp, 'shortcuts-modal')
         self.assertContains(resp, reverse('analytics'))
 
+    def test_home_shows_a_visible_undo_label(self):
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse('home'))
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertRegex(
+            resp.content.decode(),
+            r'(?s)<button\b[^>]*\bid="btn-undo"[^>]*>(?:(?!</button>).)*</svg>\s*Undo\s*(?:<kbd\b|</button>)',
+        )
+
+    def test_home_places_zoom_controls_with_the_photo(self):
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse('home'))
+
+        self.assertContains(resp, 'aria-label="Photo zoom"')
+        self.assertLess(resp.content.index(b'id="btn-zoom-in"'), resp.content.index(b'id="btn-trash"'))
+
+    def test_home_distinguishes_marked_files_from_freed_storage(self):
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse('home'))
+
+        self.assertContains(resp, 'Size marked for trash')
+        self.assertNotContains(resp, 'Drive storage used')
+        self.assertNotContains(resp, 'Session Time')
+        self.assertNotContains(resp, 'permanently move')
+
+    def test_home_without_sessions_labels_the_demo_deck(self):
+        CullSession.objects.filter(user=self.user).delete()
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse('home'))
+
+        self.assertContains(resp, 'Sample photos')
+        self.assertNotContains(resp, 'selectFolder(')
+
     def test_profile_and_settings_render_unified_nav_and_favicon(self):
         self.client.force_login(self.user)
         for url_name in ('profile', 'user_settings'):

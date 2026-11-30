@@ -335,23 +335,11 @@ function updateUI() {
     const progressBar = document.getElementById('progress-bar');
     if (progressBar) progressBar.style.width = `${pct}%`;
 
-    // Space cleared
-    const mb = spaceClearedMB;
-    const label = mb >= 1024 ? `${(mb / 1024).toFixed(1)} <span class="text-base font-semibold text-slate-400">GB</span>`
-        : `${mb.toFixed(1)} <span class="text-base font-semibold text-slate-400">MB</span>`;
+    const size = spaceClearedMB;
     const spaceClearedEl = document.getElementById('space-cleared');
-    if (spaceClearedEl) spaceClearedEl.innerHTML = label;
-
-    const spacePct = Math.min((mb / (15 * 1024)) * 100, 100);
-    const bar = document.getElementById('space-bar');
-    if (bar) {
-        bar.style.setProperty('--target-w', `${spacePct}%`);
-        bar.style.width = `${spacePct}%`;
-    }
-
-    // Trash count badge
-    const trashBadge = document.getElementById('trash-count-badge');
-    if (trashBadge) trashBadge.textContent = trashedCount;
+    if (spaceClearedEl) spaceClearedEl.textContent = size >= 1024 ? `${(size / 1024).toFixed(1)} GB` : `${size.toFixed(1)} MB`;
+    const reviewTrash = document.getElementById('review-trash');
+    if (reviewTrash) reviewTrash.disabled = discovering || trashedCount === 0;
 
     // Mobile remaining
     const mobileRem = document.getElementById('mobile-remaining');
@@ -362,9 +350,7 @@ function updateUI() {
 
     // Finalize modal values
     const modalTrashCount = document.getElementById('modal-trash-count');
-    const modalSpace = document.getElementById('modal-space');
     if (modalTrashCount) modalTrashCount.textContent = `${trashedCount} file${trashedCount !== 1 ? 's' : ''}`;
-    if (modalSpace) modalSpace.textContent = mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(1)} MB`;
 }
 
 function escapeMarkup(value) {
@@ -437,7 +423,7 @@ function showDoneState() {
             </div>
             <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
                 <p class="text-base font-bold text-slate-900">${spaceLabel}</p>
-                <p class="text-[10px] font-medium text-slate-400 uppercase tracking-wider mt-0.5">Freed</p>
+                <p class="text-[10px] font-medium text-slate-400 uppercase tracking-wider mt-0.5">Marked size</p>
             </div>
         </div>
         <button type="button" onclick="openNewSessionModal()"
@@ -460,23 +446,14 @@ function showDoneState() {
     }
 }
 
-// ── Folder selection ─────────────────────────────────────────
-function selectFolder(el) {
-    document.querySelectorAll('.folder-item').forEach(b => {
-        b.classList.remove('bg-slate-100', 'text-slate-900', 'font-medium');
-        b.classList.add('text-slate-600');
-    });
-    el.classList.add('bg-slate-100', 'text-slate-900', 'font-medium');
-    el.classList.remove('text-slate-600');
-}
-
 // ── Finalize modal ───────────────────────────────────────────
 function handleFinalize() {
-    if (importState !== 'closed' || pendingRequest || isAnimating) return;
-    document.getElementById('finalize-modal').classList.remove('hidden');
+    if (importState !== 'closed' || pendingRequest || isAnimating || !trashedCount) return;
+    document.getElementById('finalize-modal').showModal();
 }
 function closeModal() {
-    document.getElementById('finalize-modal').classList.add('hidden');
+    const dialog = document.getElementById('finalize-modal');
+    if (dialog?.open) dialog.close();
 }
 
 // ── New session modal ────────────────────────────────────────
@@ -565,7 +542,7 @@ async function confirmFinalize() {
             if (res.drive_errors && res.drive_errors.length > 0) {
                 showToast(`Cleaned ${res.deleted_count} file(s), but ${res.drive_errors.length} Drive error(s) occurred.`);
             } else {
-                showToast(`Cleanup complete: ${res.deleted_count} file${res.deleted_count !== 1 ? 's' : ''} ${targetLabel} (${res.freed_mb.toFixed(1)} MB freed).`);
+                showToast(`Cleanup complete: ${res.deleted_count} file${res.deleted_count !== 1 ? 's' : ''} ${targetLabel}.`);
             }
         } finally {
             pendingRequest = false;
@@ -593,6 +570,7 @@ function closeShortcutsModal() {
 }
 
 document.addEventListener('keydown', e => {
+    if (document.querySelector('dialog[open]')) return;
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (e.key === '?') { e.preventDefault(); toggleShortcutsModal(); return; }
@@ -607,7 +585,7 @@ function initDragEvents() {
     let startX = 0, dragging = false;
 
     card.addEventListener('mousedown', e => {
-        if (pendingRequest || isAnimating) return;
+        if (pendingRequest || isAnimating || e.target.closest('.photo-footer')) return;
         startX = e.clientX;
         dragging = true;
         card.classList.add('is-dragging');
@@ -636,7 +614,7 @@ function initDragEvents() {
 
     // Touch support
     card.addEventListener('touchstart', e => {
-        if (pendingRequest || isAnimating) return;
+        if (pendingRequest || isAnimating || e.target.closest('.photo-footer')) return;
         startX = e.touches[0].clientX;
         dragging = true;
         card.classList.add('is-dragging');

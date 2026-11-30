@@ -53,13 +53,155 @@
     cursor: grabbing;
 }
 
-/* ── Subtle button press ── */
-.action-btn {
-    transition: transform 0.1s ease, box-shadow 0.1s ease;
+/* ── Photo details and zoom ── */
+.photo-footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.75rem;
+    cursor: default;
 }
 
-.action-btn:active {
-    transform: scale(0.96);
+.photo-details {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.625rem;
+    margin-top: 0.125rem;
+}
+
+.photo-zoom {
+    display: flex;
+    align-items: center;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.photo-zoom button {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 0.5rem;
+    font-size: 1.125rem;
+}
+
+.photo-zoom button:disabled {
+    opacity: 0.45;
+}
+
+.photo-zoom button:not(:disabled):active {
+    background: rgb(100 116 139 / 18%);
+}
+
+.photo-zoom button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #triage-img {
+        transition: none;
+    }
+}
+
+/* ── Photo review controls ── */
+.review-actions {
+    --review-surface: #fff;
+    --review-border: #cbd5e1;
+    --review-text: #334155;
+    --review-hover: #f1f5f9;
+    --review-press: #e2e8f0;
+    --review-focus: #4f46e5;
+    --review-trash: #991b1b;
+    --review-keep: #0f172a;
+    --review-keep-hover: #1e293b;
+    --review-keep-press: #334155;
+
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    width: 100%;
+    max-width: 29rem;
+}
+
+html.dark .review-actions {
+    --review-surface: #1e293b;
+    --review-border: #475569;
+    --review-text: #e2e8f0;
+    --review-hover: #334155;
+    --review-press: #475569;
+    --review-focus: #a5b4fc;
+    --review-trash: #fca5a5;
+    --review-keep: #334155;
+    --review-keep-hover: #3d4b61;
+    --review-keep-press: #475569;
+}
+
+.action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.4em;
+    min-height: max(44px, 2.75rem);
+    padding: 0.5em 0.25em;
+    border: 1px solid var(--review-border);
+    border-radius: 0.625rem;
+    background: var(--review-surface);
+    color: var(--review-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.action-btn svg {
+    width: 1em;
+    height: 1em;
+    flex: none;
+}
+
+.action-btn kbd {
+    display: none;
+    font-size: 0.75em;
+    font-weight: 400;
+    white-space: nowrap;
+}
+
+.action-btn--trash {
+    color: var(--review-trash);
+}
+
+.action-btn--keep {
+    --review-hover: var(--review-keep-hover);
+    --review-press: var(--review-keep-press);
+    background: var(--review-keep);
+    border-color: var(--review-keep);
+    color: #fff;
+}
+
+@media (hover: hover) {
+    .action-btn:not(:disabled):hover {
+        background: var(--review-hover);
+    }
+}
+
+.action-btn:not(:disabled):active {
+    background: var(--review-press);
+}
+
+.action-btn:focus-visible {
+    outline: 2px solid var(--review-focus);
+    outline-offset: 2px;
+}
+
+.action-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+@media (min-width: 640px) and (pointer: fine) {
+    .action-btn kbd {
+        display: inline;
+    }
 }
 
 /* ── Progress bar animation ── */

@@ -178,17 +178,17 @@
                 <!-- Source folders -->
                 <div class="space-y-1">
                     <div class="flex items-center justify-between px-2 mb-2">
-                        <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Source Folder</p>
+                        <h2 class="text-sm font-semibold text-slate-800">Sessions</h2>
                         <button type="button" onclick="openNewSessionModal()"
-                            class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 px-1.5 py-0.5 rounded hover:bg-slate-100 transition">
-                            + New
+                            class="min-h-11 px-2 text-xs font-semibold text-slate-700 rounded-lg hover:bg-slate-100">
+                            New session
                         </button>
                     </div>
 
                     {% if sessions %}
                         {% for s in sessions %}
-                        <a href="{% url 'session_detail' s.id %}"
-                            class="folder-item w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition text-left {% if active_session and s.id == active_session.id %}font-medium bg-slate-100 text-slate-900{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
+                        <a href="{% url 'session_detail' s.id %}"{% if active_session and s.id == active_session.id %} aria-current="page"{% endif %}
+                            class="w-full min-h-11 flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-left {% if active_session and s.id == active_session.id %}font-medium bg-slate-100 text-slate-900{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
                             <div class="flex items-center gap-2 truncate">
                                 <svg class="w-4 h-4 {% if active_session and s.id == active_session.id %}text-amber-500{% else %}text-slate-400{% endif %} flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
                                     <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
@@ -206,70 +206,13 @@
                         </a>
                         {% endfor %}
                     {% else %}
-                        <button onclick="selectFolder(this)"
-                            class="folder-item w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium bg-slate-100 text-slate-900 transition text-left">
-                            <div class="flex items-center gap-2 truncate">
-                                <svg class="w-4 h-4 text-amber-500 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                                    <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
-                                </svg>
-                                <span class="truncate">Google Photos / 2024</span>
-                            </div>
-                            <span
-                                class="text-[10px] bg-slate-200 text-slate-600 font-semibold px-1.5 py-0.5 rounded-full">8</span>
-                        </button>
-
-                        <button onclick="selectFolder(this)"
-                            class="folder-item w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-50 transition text-left">
-                            <div class="flex items-center gap-2 truncate">
-                                <svg class="w-4 h-4 text-slate-400 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                                    <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
-                                </svg>
-                                <span class="truncate">Camera Uploads</span>
-                            </div>
-                            <span class="text-[10px] text-slate-400 px-1.5 py-0.5">142</span>
-                        </button>
-
-                        <button onclick="selectFolder(this)"
-                            class="folder-item w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-50 transition text-left">
-                            <div class="flex items-center gap-2 truncate">
-                                <svg class="w-4 h-4 text-slate-400 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                                    <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
-                                </svg>
-                                <span class="truncate">Screenshots</span>
-                            </div>
-                            <span class="text-[10px] text-slate-400 px-1.5 py-0.5">87</span>
-                        </button>
+                        <div class="px-2">
+                            <p class="text-sm font-medium text-slate-700">Sample photos</p>
+                            <p class="mt-1 text-xs text-slate-500">Try sorting these photos, or start a session to review a folder.</p>
+                        </div>
                     {% endif %}
                 </div>
 
-                <!-- Storage footprint estimate -->
-                <div class="p-3 bg-slate-50 border border-slate-100 rounded-xl space-y-2">
-                    <div class="flex justify-between items-center text-[11px] font-medium text-slate-600">
-                        <span>Drive storage used</span>
-                        <span class="font-semibold text-slate-800">11.4 / 15 GB</span>
-                    </div>
-                    <div class="h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                        <div class="h-full bg-amber-500 rounded-full" style="width: 76%;"></div>
-                    </div>
-                    <p class="text-[10px] text-slate-400">76% full · Culling can recover ~3.2 GB</p>
-                </div>
-
-            </div>
-
-            <!-- Bottom: Storage recovery meter -->
-            <div class="p-4 border-t border-slate-100 bg-slate-50/60">
-                <div class="flex items-center justify-between mb-1.5">
-                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Space
-                        Freed</span>
-                    <span id="trash-count-badge"
-                        class="text-[10px] font-bold bg-red-100 text-red-600 px-1.5 py-0.5 rounded-full">0</span>
-                </div>
-                <p id="space-cleared" class="text-2xl font-bold text-slate-900 tracking-tight leading-none">0.0 <span
-                        class="text-base font-semibold text-slate-400">MB</span></p>
-                <div class="h-1 bg-slate-200 rounded-full mt-2 overflow-hidden">
-                    <div id="space-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-300"
-                        style="width: 0%;"></div>
-                </div>
             </div>
 
         </aside>
@@ -320,76 +263,53 @@
                     </div>
 
                     <!-- Metadata footer -->
-                    <div class="p-3.5 bg-white border-t border-slate-100 flex items-center justify-between">
-                        <div class="min-w-0 flex-1 mr-2">
-                            <p id="img-name" class="text-xs font-semibold text-slate-800 truncate">—</p>
-                            <p id="img-meta" class="text-[11px] text-slate-400 mt-0.5">—</p>
+                    <div class="photo-footer bg-white border-t border-slate-100">
+                        <div class="min-w-0">
+                            <p id="img-name" class="text-sm font-semibold text-slate-800 truncate">—</p>
+                            <p class="photo-details text-xs text-slate-500">
+                                <span id="img-meta">—</span>
+                                <span id="img-date">—</span>
+                            </p>
                         </div>
-                        <span id="img-date"
-                            class="text-[10px] font-medium text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md flex-shrink-0">—</span>
+                        <div class="photo-zoom" role="group" aria-label="Photo zoom">
+                            <button type="button" id="btn-zoom-out" onclick="adjustZoom(-0.25)" aria-label="Zoom out" disabled>−</button>
+                            <span id="zoom-level" role="status">100%</span>
+                            <button type="button" id="btn-zoom-in" onclick="adjustZoom(0.25)" aria-label="Zoom in">+</button>
+                        </div>
                     </div>
 
                 </div>
 
             </div>
 
-            <!-- Action Controls Bar -->
-            <div class="w-full max-w-sm flex items-center justify-center gap-4 pt-4">
-
-                <!-- Trash button -->
-                <button id="btn-trash" onclick="handleDecision('trash')"
-                    class="action-btn flex-1 flex items-center justify-center gap-2 bg-white border border-slate-200 hover:border-red-200 hover:bg-red-50/60 text-slate-700 hover:text-red-600 font-semibold text-xs py-3 rounded-xl shadow-sm transition group">
-                    <svg class="w-4 h-4 text-slate-400 group-hover:text-red-500 transition" fill="none"
-                        stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <div class="review-actions" role="group" aria-label="Photo review actions">
+                <button type="button" id="btn-trash" onclick="handleDecision('trash')"
+                    class="action-btn action-btn--trash" aria-keyshortcuts="ArrowLeft">
+                    <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round"
                             d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                     </svg>
-                    Trash <span class="font-normal text-slate-400 text-[10px] group-hover:text-red-400">(←)</span>
+                    Trash <kbd aria-hidden="true">←</kbd>
                 </button>
 
-                <!-- Undo button -->
-                <button id="btn-undo" onclick="handleUndo()" disabled
-                    class="action-btn w-10 h-10 flex items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-slate-800 disabled:opacity-30 disabled:cursor-not-allowed shadow-sm transition flex-shrink-0"
-                    title="Undo (Ctrl+Z)">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <button type="button" id="btn-undo" onclick="handleUndo()" disabled
+                    class="action-btn" aria-keyshortcuts="Control+Z Meta+Z">
+                    <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round"
                             d="M3 10h10a5 5 0 015 5v2M3 10l6 6m-6-6l6-6" />
                     </svg>
+                    Undo <kbd aria-hidden="true">Ctrl/⌘ Z</kbd>
                 </button>
 
-                <!-- Keep button -->
-                <button id="btn-keep" onclick="handleDecision('keep')"
-                    class="action-btn flex-1 flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs py-3 rounded-xl shadow-sm transition group">
-                    Keep <span class="font-normal text-slate-400 text-[10px]">(→)</span>
-                    <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.5"
-                        viewBox="0 0 24 24">
+                <button type="button" id="btn-keep" onclick="handleDecision('keep')"
+                    class="action-btn action-btn--keep" aria-keyshortcuts="ArrowRight">
+                    <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
                     </svg>
+                    Keep <kbd aria-hidden="true">→</kbd>
                 </button>
-
             </div>
 
-            <!-- Keyboard shortcut hint -->
-            <p class="hidden sm:block text-[11px] text-slate-400 text-center mt-2 select-none">
-                Use <kbd class="px-1.5 py-0.5 bg-white border border-slate-200 rounded text-[10px] font-mono">←</kbd>
-                Trash &nbsp;·&nbsp;
-                <kbd class="px-1.5 py-0.5 bg-white border border-slate-200 rounded text-[10px] font-mono">→</kbd> Keep
-                &nbsp;·&nbsp;
-                <kbd class="px-1.5 py-0.5 bg-white border border-slate-200 rounded text-[10px] font-mono">⌘Z</kbd>
-                Undo
-            </p>
-
-            <!-- Zoom controls (bottom-left of page) -->
-            <div class="hidden sm:flex absolute bottom-4 left-4 z-20 items-center gap-1 bg-white border border-slate-200 rounded-xl p-1 shadow-sm">
-                <button type="button" id="btn-zoom-out" onclick="adjustZoom(-0.25)"
-                    class="w-7 h-7 flex items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition text-sm font-bold"
-                    title="Zoom out" aria-label="Zoom out" disabled>−</button>
-                <span id="zoom-level"
-                    class="text-[11px] font-semibold text-slate-600 px-1.5 min-w-[3rem] text-center select-none">100%</span>
-                <button type="button" id="btn-zoom-in" onclick="adjustZoom(0.25)"
-                    class="w-7 h-7 flex items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition text-sm font-bold"
-                    title="Zoom in" aria-label="Zoom in">+</button>
-            </div>
 
         </section>
 
@@ -424,9 +344,8 @@
                         <p id="files-remaining" class="text-xl font-bold text-slate-900 mt-0.5">8</p>
                     </div>
                     <div class="p-3 bg-slate-50 border border-slate-100 rounded-xl">
-                        <p class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Session Time</p>
-                        <p class="text-xl font-bold text-slate-900 mt-0.5">1<span
-                                class="text-xs font-normal text-slate-400">m</span></p>
+                        <p class="text-xs font-medium text-slate-500">Size marked for trash</p>
+                        <p id="space-cleared" class="text-base font-semibold text-slate-900 mt-0.5">0.0 MB</p>
                     </div>
                 </div>
 
@@ -443,17 +362,12 @@
 
             </div>
 
-            <!-- Bottom: Finalize & Purge CTA -->
             <div class="p-4 border-t border-slate-100 bg-white">
-                <button onclick="handleFinalize()"
-                    class="w-full bg-red-600 hover:bg-red-700 text-white font-semibold text-xs py-2.5 rounded-xl shadow-sm transition flex items-center justify-center gap-2">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round"
-                            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                    </svg>
-                    Apply Changes to Drive
+                <button type="button" id="review-trash" onclick="handleFinalize()" aria-haspopup="dialog" disabled
+                    class="w-full min-h-11 border border-slate-200 enabled:hover:bg-slate-50 text-slate-700 font-semibold text-sm rounded-lg disabled:opacity-50 disabled:cursor-not-allowed">
+                    Review trash changes
                 </button>
-                <p class="text-[10px] text-slate-400 text-center mt-1.5">Files are moved to Google Drive Trash</p>
+                <p class="text-xs text-slate-500 mt-2">Marking a photo for Trash does not move it yet.</p>
             </div>
 
         </aside>
@@ -464,33 +378,20 @@
     <!-- ════════════════════════════════════════
      FINALIZE MODAL (Confirmation dialog)
 ════════════════════════════════════════ -->
-    <div id="finalize-modal"
-        class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 space-y-4">
-            <div class="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center text-red-600">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round"
-                        d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
-            </div>
-            <div>
-                <h3 class="text-sm font-bold text-slate-900">Apply Triage Decisions?</h3>
-                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                    This will permanently move <span id="modal-trash-count" class="font-semibold text-slate-800">0
-                        files</span> to your Google Drive trash,
-                    recovering approximately <span id="modal-space" class="font-semibold text-emerald-600">0.0
-                        MB</span>.
-                </p>
-            </div>
-            <div class="flex gap-2 pt-2">
-                <button onclick="closeModal()"
-                    class="flex-1 py-2 text-xs font-semibold rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition">Cancel</button>
-                <button onclick="confirmFinalize()"
-                    class="flex-1 py-2 text-xs font-semibold rounded-lg bg-red-600 hover:bg-red-700 text-white transition">Confirm
-                    Delete</button>
-            </div>
+    <dialog id="finalize-modal" aria-labelledby="finalize-title" aria-describedby="finalize-description"
+        class="m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl border border-slate-200 bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-900/50">
+        <h2 id="finalize-title" class="text-base font-semibold">Apply trash changes?</h2>
+        <p id="finalize-description" class="mt-2 text-sm text-slate-500">
+            <span id="modal-trash-count" class="font-semibold text-slate-800">0 files</span> marked for trash.
+            Drive files move to Google Drive Trash. Demo files are removed from the session only.
+        </p>
+        <div class="mt-5 flex flex-wrap justify-end gap-2">
+            <button type="button" onclick="closeModal()" autofocus
+                class="min-h-11 rounded-lg border border-slate-200 px-4 text-sm font-semibold hover:bg-slate-50">Cancel</button>
+            <button type="button" onclick="confirmFinalize()"
+                class="min-h-11 rounded-lg bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800">Apply trash changes</button>
         </div>
-    </div>
+    </dialog>
 
     <!-- New Session Modal -->
     <dialog id="new-session-modal" aria-labelledby="new-session-title">

@@ -508,11 +508,41 @@ html.dark .filmstrip-item--active {
 }
 
 .filmstrip-item--done {
-    opacity: 0.68;
+    opacity: 0.62;
+}
+
+.filmstrip-item--skipped {
+    opacity: 0.78;
 }
 
 .filmstrip-item--upcoming {
-    opacity: 0.85;
+    opacity: 0.88;
+}
+
+.filmstrip-item--interactive {
+    padding: 0;
+    cursor: pointer;
+}
+
+@media (hover: hover) {
+    .filmstrip-item--interactive:hover:not(.filmstrip-item--active) {
+        opacity: 1;
+        transform: translateY(-2px) scale(1.06);
+        border-color: var(--nudge-border-strong, rgba(14, 14, 14, 0.25));
+    }
+}
+
+.filmstrip-item--interactive:focus-visible {
+    outline: 2px solid var(--nudge-sky, #00a3fe);
+    outline-offset: 2px;
+}
+
+.filmstrip-divider {
+    flex: none;
+    width: 1px;
+    height: 24px;
+    background: var(--nudge-border-strong, rgba(14, 14, 14, 0.16));
+    margin: 0 2px;
 }
 
 .filmstrip-badge {
@@ -537,6 +567,14 @@ html.dark .filmstrip-item--active {
 
 .filmstrip-badge--trash {
     background: var(--nudge-trash, #fe6770);
+}
+
+.filmstrip-badge--skipped {
+    width: 10px;
+    height: 10px;
+    font-size: 0;
+    background: var(--nudge-amber, #fb6f30);
+    border: 1.5px solid #ffffff;
 }
 
 /* ── Reduced Motion ── */

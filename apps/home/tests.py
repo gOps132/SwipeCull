@@ -293,6 +293,8 @@ class HomeSwipeFlowTests(TestCase):
         resp = self.client.get(reverse('home'))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'shortcuts-modal')
+        self.assertContains(resp, 'Skip photo')
+        self.assertContains(resp, 'Shift+Tab')
         self.assertContains(resp, reverse('analytics'))
 
     def test_home_shows_a_visible_undo_label(self):

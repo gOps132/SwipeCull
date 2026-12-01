@@ -15,9 +15,11 @@ function fixture({ photos = [photo(1), photo(2)], saved = [], fetch }) {
         'img-name': {}, 'btn-undo': {}, 'files-remaining': {}, 'trash-count-text': {}, 'keep-count-text': {},
         'finalize-modal': { classList: { add() {} } },
     };
+    const listeners = {};
     const ctx = vm.createContext({
         document: {
-            addEventListener() {}, querySelector() { return null; },
+            addEventListener(event, fn) { (listeners[event] ||= []).push(fn); },
+            querySelector() { return null; },
             getElementById: id => elements[id] || null,
         },
         Image: class {},
@@ -36,7 +38,13 @@ function fixture({ photos = [photo(1), photo(2)], saved = [], fetch }) {
         btnUndo = elements['btn-undo']; showToast = () => {};
         loadPhoto(0); updateUI();
     `);
-    return { run, elements, classes, animate: () => timers.shift()() };
+    const dispatchKey = (key, extra = {}) => {
+        let prevented = false;
+        const event = { key, preventDefault() { prevented = true; }, target: { tagName: 'BODY' }, ...extra };
+        (listeners.keydown || []).forEach(fn => fn(event));
+        return prevented;
+    };
+    return { run, elements, classes, dispatchKey, animate: () => timers.shift()() };
 }
 
 for (const failure of ['HTTP', 'network']) {
@@ -91,4 +99,45 @@ test('partial cleanup removes only confirmed entries from history', async () => 
     assert.equal(ui.elements['trash-count-text'].textContent, '✗ 1 trashed');
     assert.equal(ui.elements['files-remaining'].textContent, 1);
     assert.equal(ui.elements['btn-undo'].disabled, false);
+});
+
+test('Tab skips forward and Shift+Tab returns to skipped photos without deciding them', () => {
+    const ui = fixture({ photos: [photo(1), photo(2), photo(3)], fetch: async () => response({ ok: true }) });
+    assert.equal(ui.elements['img-name'].textContent, 'Photo 1');
+
+    assert.equal(ui.dispatchKey('Tab'), true);
+    assert.equal(ui.elements['img-name'].textContent, 'Photo 2');
+    assert.equal(ui.run('history.length'), 0);
+
+    assert.equal(ui.dispatchKey('Tab'), true);
+    assert.equal(ui.elements['img-name'].textContent, 'Photo 3');
+
+    // Wraps cleanly back to Photo 1
+    assert.equal(ui.dispatchKey('Tab'), true);
+    assert.equal(ui.elements['img-name'].textContent, 'Photo 1');
+
+    // Shift+Tab steps backward to Photo 3, then Photo 2
+    assert.equal(ui.dispatchKey('Tab', { shiftKey: true }), true);
+    assert.equal(ui.elements['img-name'].textContent, 'Photo 3');
+    assert.equal(ui.dispatchKey('Tab', { shiftKey: true }), true);
+    assert.equal(ui.elements['img-name'].textContent, 'Photo 2');
+});
+
+test('jumping via filmstrip and deciding preserves skipped photos and wraps back to them', async () => {
+    const ui = fixture({
+        photos: [photo(1), photo(2), photo(3)],
+        fetch: async () => response({ ok: true, kept_count: 1, trashed_count: 0, space_cleared_mb: 0, total: 3 }),
+    });
+    // Jump directly to Photo 3 (index 2)
+    ui.run('jumpToPhoto(2)');
+    assert.equal(ui.elements['img-name'].textContent, 'Photo 3');
+
+    // Decide Keep on Photo 3 -> should remove Photo 3 and wrap back to skipped Photo 1
+    const swipe = ui.run("handleDecision('keep')");
+    ui.animate();
+    await swipe;
+    assert.equal(ui.run('JSON.stringify(PHOTOS.map(p => p.id))'), '[1,2]');
+    assert.equal(ui.elements['img-name'].textContent, 'Photo 1');
+    assert.equal(ui.elements['keep-count-text'].textContent, '✓ 1 kept');
+    assert.equal(ui.elements['files-remaining'].textContent, 2);
 });

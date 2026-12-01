@@ -226,14 +226,14 @@ const prefersReducedMotion = () =>
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function triggerBump(el) {
-    if (!el || prefersReducedMotion()) return;
+    if (!el || !el.classList || prefersReducedMotion()) return;
     el.classList.remove('nudge-bump');
     void el.offsetWidth;
     el.classList.add('nudge-bump');
 }
 
 function spawnSwipeBurst(action) {
-    if (prefersReducedMotion() || !card) return;
+    if (prefersReducedMotion() || !card || typeof card.getBoundingClientRect !== 'function' || !document.body) return;
     const rect = card.getBoundingClientRect();
     const originX = action === 'keep' ? rect.right - rect.width * 0.2 : rect.left + rect.width * 0.2;
     const originY = rect.top + rect.height * 0.45;
@@ -256,10 +256,30 @@ function spawnSwipeBurst(action) {
     }
 }
 
+function jumpToPhoto(index) {
+    if (pendingRequest || isAnimating || !PHOTOS.length) return;
+    if (index < 0 || index >= PHOTOS.length || index === currentIndex) return;
+    currentIndex = index;
+    loadPhoto(currentIndex);
+    if (card && !prefersReducedMotion()) {
+        card.classList.remove('card-enter');
+        void card.offsetWidth;
+        card.classList.add('card-enter');
+    }
+    updateFilmstrip();
+}
+
+function skipPhoto(delta = 1) {
+    if (pendingRequest || isAnimating || PHOTOS.length <= 1) return;
+    const nextIndex = (currentIndex + delta + PHOTOS.length) % PHOTOS.length;
+    jumpToPhoto(nextIndex);
+}
+
 async function handleDecision(action) {
     if (pendingRequest || isAnimating || currentIndex >= PHOTOS.length) return;
     isAnimating = true;
-    const photo = PHOTOS[currentIndex];
+    const decisionIndex = currentIndex;
+    const photo = PHOTOS[decisionIndex];
     const shouldSave = Boolean(decideUrl && photo.id);
     const previous = { keptCount, trashedCount, spaceClearedMB };
     pendingRequest = shouldSave;
@@ -284,10 +304,11 @@ async function handleDecision(action) {
     card.classList.remove('swipe-left', 'swipe-right');
     if (wrapper) wrapper.classList.remove('is-swiping');
     if (stage) delete stage.dataset.intent;
-    history.push({ photo, action });
-    currentIndex++;
+    PHOTOS.splice(decisionIndex, 1);
+    history.push({ photo, action, index: decisionIndex });
+    if (currentIndex >= PHOTOS.length) currentIndex = 0;
     // The completion summary replaces the card DOM, so wait for confirmation on the last card.
-    if (currentIndex < PHOTOS.length) {
+    if (PHOTOS.length > 0) {
         loadPhoto(currentIndex);
         if (!prefersReducedMotion()) {
             card.classList.remove('card-enter');
@@ -302,7 +323,8 @@ async function handleDecision(action) {
     const result = await saved;
     if (shouldSave && !result) {
         history.pop();
-        currentIndex--;
+        PHOTOS.splice(decisionIndex, 0, photo);
+        currentIndex = decisionIndex;
         ({ keptCount, trashedCount, spaceClearedMB } = previous);
         showToast('Swipe could not be confirmed. Please retry.');
     } else if (result) {
@@ -313,7 +335,7 @@ async function handleDecision(action) {
     }
     pendingRequest = false;
     isAnimating = false;
-    if ((shouldSave && !result) || currentIndex >= PHOTOS.length) loadPhoto(currentIndex);
+    if ((shouldSave && !result) || PHOTOS.length === 0) loadPhoto(currentIndex);
     if (btnUndo) btnUndo.disabled = history.length === 0;
     updateUI();
 }
@@ -358,7 +380,9 @@ async function handleUndo() {
     } else {
         keptCount--;
     }
-    currentIndex--;
+    const insertAt = Math.min(typeof last.index === 'number' ? last.index : currentIndex, PHOTOS.length);
+    PHOTOS.splice(insertAt, 0, last.photo);
+    currentIndex = insertAt;
     loadPhoto(currentIndex);
     updateUI();
 
@@ -420,40 +444,55 @@ function updateFilmstrip() {
     const bar = document.getElementById('filmstrip-bar');
     if (!track || !bar) return;
 
-    // Combine recent history (up to 6) + current + upcoming (up to 10)
-    const pastItems = history.slice(-6).map(({ photo, action }) => ({
+    const pastItems = history.slice(-4).map(({ photo, action }) => ({
         photo,
         state: 'done',
         action,
     }));
-    const currentItem = currentIndex < PHOTOS.length
-        ? [{ photo: PHOTOS[currentIndex], state: 'active', action: null }]
-        : [];
-    const upcomingItems = PHOTOS.slice(currentIndex + 1, currentIndex + 11).map(photo => ({
-        photo,
-        state: 'upcoming',
-        action: null,
-    }));
 
-    const items = [...pastItems, ...currentItem, ...upcomingItems];
-    if (!items.length) {
+    if (!pastItems.length && !PHOTOS.length) {
         bar.hidden = true;
         return;
     }
     bar.hidden = false;
     track.innerHTML = '';
 
-    let activeEl = null;
-    items.forEach(({ photo, state, action }) => {
+    // Decided photos (recent visual history)
+    pastItems.forEach(({ photo, action }) => {
         const div = document.createElement('div');
-        div.className = `filmstrip-item filmstrip-item--${state}`;
-        div.title = photo.name || 'Photo';
-        const badge = state === 'done'
-            ? `<span class="filmstrip-badge filmstrip-badge--${action === 'trash' ? 'trash' : 'keep'}" aria-label="${action === 'trash' ? 'Trashed' : 'Kept'}">${action === 'trash' ? '✗' : '✓'}</span>`
-            : '';
+        div.className = 'filmstrip-item filmstrip-item--done';
+        div.title = `${photo.name || 'Photo'} (${action === 'trash' ? 'Trashed' : 'Kept'})`;
+        const badge = `<span class="filmstrip-badge filmstrip-badge--${action === 'trash' ? 'trash' : 'keep'}" aria-label="${action === 'trash' ? 'Trashed' : 'Kept'}">${action === 'trash' ? '✗' : '✓'}</span>`;
         div.innerHTML = `<img src="${escapeMarkup(photo.src || '')}" alt="" loading="lazy">${badge}`;
-        if (state === 'active') activeEl = div;
         track.appendChild(div);
+    });
+
+    if (pastItems.length && PHOTOS.length) {
+        const divider = document.createElement('span');
+        divider.className = 'filmstrip-divider';
+        divider.setAttribute('aria-hidden', 'true');
+        track.appendChild(divider);
+    }
+
+    // Undecided photos (clickable to jump/skip)
+    let activeEl = null;
+    PHOTOS.forEach((photo, idx) => {
+        const isCurrent = idx === currentIndex;
+        const isSkipped = idx < currentIndex;
+        const state = isCurrent ? 'active' : (isSkipped ? 'skipped' : 'upcoming');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `filmstrip-item filmstrip-item--interactive filmstrip-item--${state}`;
+        btn.title = isSkipped ? `Return to skipped: ${photo.name || 'Photo'}` : (photo.name || 'Photo');
+        btn.setAttribute('aria-label', isCurrent ? `Current photo: ${photo.name || 'Photo'}` : `Jump to ${photo.name || 'Photo'}`);
+        if (isCurrent) btn.setAttribute('aria-current', 'true');
+        const skippedBadge = isSkipped
+            ? '<span class="filmstrip-badge filmstrip-badge--skipped" aria-hidden="true">•</span>'
+            : '';
+        btn.innerHTML = `<img src="${escapeMarkup(photo.src || '')}" alt="" loading="lazy">${skippedBadge}`;
+        btn.addEventListener('click', () => jumpToPhoto(idx));
+        if (isCurrent) activeEl = btn;
+        track.appendChild(btn);
     });
 
     if (activeEl && typeof activeEl.scrollIntoView === 'function') {
@@ -700,12 +739,26 @@ function closeShortcutsModal() {
     if (modal) modal.classList.add('hidden');
 }
 
+function hasOpenOverlayMenu() {
+    for (const id of ['shortcuts-modal', 'account-menu', 'sessions-menu', 'mobile-nav-panel']) {
+        const el = document.getElementById(id);
+        if (el && el.classList && !el.classList.contains('hidden')) return true;
+    }
+    return false;
+}
+
 document.addEventListener('keydown', e => {
     if (document.querySelector('dialog[open]')) return;
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (e.key === '?') { e.preventDefault(); toggleShortcutsModal(); return; }
     if (e.key === 'Escape') { closeShortcutsModal(); return; }
+    if (hasOpenOverlayMenu()) return;
+    if (e.key === 'Tab' && PHOTOS.length > 1) {
+        e.preventDefault();
+        skipPhoto(e.shiftKey ? -1 : 1);
+        return;
+    }
     if (e.key === 'ArrowLeft') handleDecision('trash');
     if (e.key === 'ArrowRight') handleDecision('keep');
     if ((e.key === 'z' || e.key === 'Z') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); handleUndo(); }

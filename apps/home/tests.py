@@ -217,9 +217,8 @@ class HomeSwipeFlowTests(TestCase):
         self.assertEqual(sessions, [self.session])
         self.assertNotIn(empty_session, sessions)
         self.assertNotIn(completed_session, sessions)
-        sql = resp.context['generated_sql']
-        self.assertIn('IN (SELECT', sql.upper())
-        self.assertIn('swipe_decision', sql)
+        self.assertNotContains(resp, 'Generated Django ORM SQL')
+        self.assertNotIn('generated_sql', resp.context)
 
     def test_decision_log_filtering_summary_and_csv_export(self):
         SwipeDecision.objects.create(

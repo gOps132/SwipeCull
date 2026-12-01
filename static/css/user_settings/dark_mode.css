@@ -12,42 +12,42 @@ html.dark {
     color-scheme: dark; /* native controls, scrollbars, checkboxes */
 }
 
-/* ── Surfaces ── */
+/* ── Surfaces (Shift Nudge matte charcoal palette) ── */
 html.dark body.bg-slate-50,
-html.dark .bg-slate-50 { background-color: #0b1120; }
-html.dark .bg-white { background-color: #0f172a; }
-html.dark .bg-white\/80 { background-color: rgba(15, 23, 42, 0.8); }
-html.dark .bg-slate-50\/60 { background-color: rgba(30, 41, 59, 0.5); }
-html.dark .bg-slate-100 { background-color: #1e293b; }
-html.dark .bg-slate-200 { background-color: #334155; }
-/* Primary buttons / logo tile: lighter than the card so they stay visible */
-html.dark .bg-slate-900 { background-color: #334155; }
+html.dark .bg-slate-50 { background-color: #0e0e0e; }
+html.dark .bg-white { background-color: #171717; }
+html.dark .bg-white\/80 { background-color: rgba(23, 23, 23, 0.85); }
+html.dark .bg-slate-50\/60 { background-color: rgba(34, 34, 34, 0.6); }
+html.dark .bg-slate-100 { background-color: #222222; }
+html.dark .bg-slate-200 { background-color: #2e2e2e; }
+/* Primary buttons / logo tile: crisp light-on-dark pill contrast */
+html.dark .bg-slate-900 { background-color: #2c2c2c; }
 
 /* ── Text ── */
-html.dark .text-slate-900 { color: #f1f5f9; }
-html.dark .text-slate-800 { color: #e2e8f0; }
-html.dark .text-slate-700 { color: #cbd5e1; }
-html.dark .text-slate-600 { color: #a8b3c4; }
-html.dark .text-slate-500 { color: #94a3b8; }
-html.dark .text-slate-400 { color: #7d8ba1; }
-html.dark .text-slate-300 { color: #475569; }
+html.dark .text-slate-900 { color: #f2f2ef; }
+html.dark .text-slate-800 { color: #e5e5e0; }
+html.dark .text-slate-700 { color: #cfcfc9; }
+html.dark .text-slate-600 { color: #a8a8a1; }
+html.dark .text-slate-500 { color: #8c8c85; }
+html.dark .text-slate-400 { color: #75756e; }
+html.dark .text-slate-300 { color: #4a4a46; }
 
 /* ── Borders ── */
 html.dark .border-slate-100,
-html.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #1e293b; }
+html.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: rgba(255, 255, 255, 0.07); }
 html.dark .border-slate-200,
-html.dark .border-slate-200\/80 { border-color: #263449; }
-html.dark .border-slate-300 { border-color: #334155; }
+html.dark .border-slate-200\/80 { border-color: rgba(255, 255, 255, 0.11); }
+html.dark .border-slate-300 { border-color: rgba(255, 255, 255, 0.18); }
 
 /* ── Hover / focus ── */
 html.dark .hover\:bg-slate-50:hover,
-html.dark .hover\:bg-slate-100:hover { background-color: #1e293b; }
-html.dark .hover\:bg-slate-800:hover { background-color: #475569; }
+html.dark .hover\:bg-slate-100:hover { background-color: #262626; }
+html.dark .hover\:bg-slate-800:hover { background-color: #3a3a3a; }
 html.dark .hover\:text-slate-900:hover,
 html.dark .hover\:text-slate-800:hover { color: #ffffff; }
-html.dark .hover\:ring-slate-400:hover { --tw-ring-color: #64748b; }
-html.dark .ring-slate-900 { --tw-ring-color: #cbd5e1; }
-html.dark .ring-offset-2 { --tw-ring-offset-color: #0f172a; }
+html.dark .hover\:ring-slate-400:hover { --tw-ring-color: #6b6b66; }
+html.dark .ring-slate-900 { --tw-ring-color: #f2f2ef; }
+html.dark .ring-offset-2 { --tw-ring-offset-color: #0e0e0e; }
 
 /* ── Accents (tinted instead of pastel) ── */
 html.dark .bg-emerald-50 { background-color: rgba(16, 185, 129, 0.12); }

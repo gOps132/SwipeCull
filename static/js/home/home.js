@@ -187,7 +187,9 @@ function loadPhoto(idx) {
     zoomLevel = MIN_ZOOM;
     updateZoomUI();
     const p = PHOTOS[idx];
+    const imgBg = document.getElementById('triage-img-bg');
     img.src = p.src;
+    if (imgBg) imgBg.src = p.src;
     imgName.textContent = p.name;
     imgMeta.textContent = `${p.size} · ${p.dim}`;
     imgDate.textContent = p.date;
@@ -218,6 +220,42 @@ async function saveDecision(photo, action) {
     }
 }
 
+const prefersReducedMotion = () =>
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function triggerBump(el) {
+    if (!el || prefersReducedMotion()) return;
+    el.classList.remove('nudge-bump');
+    void el.offsetWidth;
+    el.classList.add('nudge-bump');
+}
+
+function spawnSwipeBurst(action) {
+    if (prefersReducedMotion() || !card) return;
+    const rect = card.getBoundingClientRect();
+    const originX = action === 'keep' ? rect.right - rect.width * 0.2 : rect.left + rect.width * 0.2;
+    const originY = rect.top + rect.height * 0.45;
+    const palette = action === 'keep'
+        ? ['#09b56a', '#6ab011', '#06b098', '#00a3fe']
+        : ['#fe6770', '#fb6f30', '#df8604', '#e46dce'];
+
+    for (let i = 0; i < 8; i++) {
+        const dot = document.createElement('span');
+        dot.className = 'nudge-burst-dot';
+        const angle = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.4;
+        const dist = 36 + Math.random() * 44;
+        dot.style.left = `${originX}px`;
+        dot.style.top = `${originY}px`;
+        dot.style.backgroundColor = palette[i % palette.length];
+        dot.style.setProperty('--bx', `${Math.cos(angle) * dist}px`);
+        dot.style.setProperty('--by', `${Math.sin(angle) * dist}px`);
+        document.body.appendChild(dot);
+        setTimeout(() => dot.remove(), 580);
+    }
+}
+
 async function handleDecision(action) {
     if (pendingRequest || isAnimating || currentIndex >= PHOTOS.length) return;
     isAnimating = true;
@@ -227,6 +265,9 @@ async function handleDecision(action) {
     pendingRequest = shouldSave;
     if (btnUndo) btnUndo.disabled = true;
 
+    const stage = document.getElementById('triage-stage');
+    const wrapper = document.getElementById('card-wrapper');
+
     // Advance after the animation, even on a slow connection.
     if (action === 'trash') {
         trashedCount++;
@@ -234,15 +275,29 @@ async function handleDecision(action) {
     } else {
         keptCount++;
     }
+    if (stage) stage.dataset.intent = action;
+    if (wrapper) wrapper.classList.add('is-swiping');
     card.classList.add(action === 'trash' ? 'swipe-left' : 'swipe-right');
+    spawnSwipeBurst(action);
     const saved = shouldSave ? saveDecision(photo, action) : Promise.resolve(null);
-    await new Promise(resolve => setTimeout(resolve, 220));
+    await new Promise(resolve => setTimeout(resolve, 230));
     card.classList.remove('swipe-left', 'swipe-right');
+    if (wrapper) wrapper.classList.remove('is-swiping');
+    if (stage) delete stage.dataset.intent;
     history.push({ photo, action });
     currentIndex++;
     // The completion summary replaces the card DOM, so wait for confirmation on the last card.
-    if (currentIndex < PHOTOS.length) loadPhoto(currentIndex);
+    if (currentIndex < PHOTOS.length) {
+        loadPhoto(currentIndex);
+        if (!prefersReducedMotion()) {
+            card.classList.remove('card-enter');
+            void card.offsetWidth;
+            card.classList.add('card-enter');
+        }
+    }
     updateUI();
+    triggerBump(document.getElementById(action === 'keep' ? 'keep-count-text' : 'trash-count-text'));
+    triggerBump(document.getElementById('files-remaining'));
 
     const result = await saved;
     if (shouldSave && !result) {
@@ -345,8 +400,9 @@ function updateUI() {
     const mobileRem = document.getElementById('mobile-remaining');
     if (mobileRem) mobileRem.textContent = discovering ? `${done} reviewed` : `${remaining} remaining`;
 
-    // History list
+    // History list & live thumbnail filmstrip
     updateHistory();
+    updateFilmstrip();
 
     // Finalize modal values
     const modalTrashCount = document.getElementById('modal-trash-count');
@@ -357,6 +413,81 @@ function escapeMarkup(value) {
     return String(value ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')
         .replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
+
+// ── Live Thumbnail Filmstrip ─────────────────────────────────
+function updateFilmstrip() {
+    const track = document.getElementById('filmstrip-track');
+    const bar = document.getElementById('filmstrip-bar');
+    if (!track || !bar) return;
+
+    // Combine recent history (up to 6) + current + upcoming (up to 10)
+    const pastItems = history.slice(-6).map(({ photo, action }) => ({
+        photo,
+        state: 'done',
+        action,
+    }));
+    const currentItem = currentIndex < PHOTOS.length
+        ? [{ photo: PHOTOS[currentIndex], state: 'active', action: null }]
+        : [];
+    const upcomingItems = PHOTOS.slice(currentIndex + 1, currentIndex + 11).map(photo => ({
+        photo,
+        state: 'upcoming',
+        action: null,
+    }));
+
+    const items = [...pastItems, ...currentItem, ...upcomingItems];
+    if (!items.length) {
+        bar.hidden = true;
+        return;
+    }
+    bar.hidden = false;
+    track.innerHTML = '';
+
+    let activeEl = null;
+    items.forEach(({ photo, state, action }) => {
+        const div = document.createElement('div');
+        div.className = `filmstrip-item filmstrip-item--${state}`;
+        div.title = photo.name || 'Photo';
+        const badge = state === 'done'
+            ? `<span class="filmstrip-badge filmstrip-badge--${action === 'trash' ? 'trash' : 'keep'}" aria-label="${action === 'trash' ? 'Trashed' : 'Kept'}">${action === 'trash' ? '✗' : '✓'}</span>`
+            : '';
+        div.innerHTML = `<img src="${escapeMarkup(photo.src || '')}" alt="" loading="lazy">${badge}`;
+        if (state === 'active') activeEl = div;
+        track.appendChild(div);
+    });
+
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    }
+}
+
+// ── Sessions Popover ─────────────────────────────────────────
+(() => {
+    const trigger = document.getElementById('sessions-menu-trigger');
+    const menu = document.getElementById('sessions-menu');
+    const root = document.getElementById('sessions-menu-root');
+    if (!trigger || !menu || !root) return;
+
+    function setOpen(open) {
+        menu.classList.toggle('hidden', !open);
+        trigger.setAttribute('aria-expanded', String(open));
+    }
+
+    trigger.addEventListener('click', () => {
+        setOpen(menu.classList.contains('hidden'));
+    });
+
+    document.addEventListener('click', e => {
+        if (!root.contains(e.target)) setOpen(false);
+    });
+
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !menu.classList.contains('hidden')) {
+            setOpen(false);
+            trigger.focus();
+        }
+    });
+})();
 
 // ── History list ─────────────────────────────────────────────
 function updateHistory() {
@@ -583,6 +714,51 @@ document.addEventListener('keydown', e => {
 // ── Drag-to-swipe on card ────────────────────────────────────
 function initDragEvents() {
     let startX = 0, dragging = false;
+    const stage = document.getElementById('triage-stage');
+    const wrapper = document.getElementById('card-wrapper');
+
+    if (stage) {
+        stage.addEventListener('pointermove', e => {
+            const rect = stage.getBoundingClientRect();
+            const x = ((e.clientX - rect.left) / rect.width) * 100;
+            const y = ((e.clientY - rect.top) / rect.height) * 100;
+            stage.style.setProperty('--glow-x', `${x.toFixed(1)}%`);
+            stage.style.setProperty('--glow-y', `${y.toFixed(1)}%`);
+        });
+    }
+
+    function updateDragFeedback(dx) {
+        const progress = Math.min(Math.abs(dx) / 110, 1);
+        const lift = -Math.min(Math.abs(dx) * 0.06, 10);
+        card.style.transform = `translate3d(${dx * 0.42}px, ${lift}px, 0) rotate(${dx * 0.032}deg)`;
+        const stampScale = (0.85 + progress * 0.22).toFixed(3);
+        if (dx < -20) {
+            hintTrash.style.opacity = String(progress);
+            hintTrash.style.setProperty('--stamp-scale', stampScale);
+            hintKeep.style.opacity = '0';
+            if (stage) stage.dataset.intent = 'trash';
+            if (wrapper) wrapper.classList.add('is-swiping');
+        } else if (dx > 20) {
+            hintKeep.style.opacity = String(progress);
+            hintKeep.style.setProperty('--stamp-scale', stampScale);
+            hintTrash.style.opacity = '0';
+            if (stage) stage.dataset.intent = 'keep';
+            if (wrapper) wrapper.classList.add('is-swiping');
+        } else {
+            hintTrash.style.opacity = '0';
+            hintKeep.style.opacity = '0';
+            if (stage) delete stage.dataset.intent;
+            if (wrapper) wrapper.classList.remove('is-swiping');
+        }
+    }
+
+    function clearDragFeedback() {
+        card.style.transform = '';
+        if (hintTrash) hintTrash.style.opacity = '0';
+        if (hintKeep) hintKeep.style.opacity = '0';
+        if (stage) delete stage.dataset.intent;
+        if (wrapper) wrapper.classList.remove('is-swiping');
+    }
 
     card.addEventListener('mousedown', e => {
         if (pendingRequest || isAnimating || e.target.closest('.photo-footer')) return;
@@ -592,21 +768,14 @@ function initDragEvents() {
     });
     document.addEventListener('mousemove', e => {
         if (!dragging) return;
-        const dx = e.clientX - startX;
-        card.style.transform = `translate3d(${dx * 0.35}px, 0, 0) rotate(${dx * 0.02}deg)`;
-
-        if (dx < -30) { hintTrash.style.opacity = '1'; hintKeep.style.opacity = '0'; }
-        else if (dx > 30) { hintKeep.style.opacity = '1'; hintTrash.style.opacity = '0'; }
-        else { hintTrash.style.opacity = '0'; hintKeep.style.opacity = '0'; }
+        updateDragFeedback(e.clientX - startX);
     });
     document.addEventListener('mouseup', e => {
         if (!dragging) return;
         dragging = false;
         card.classList.remove('is-dragging');
         const dx = e.clientX - startX;
-        card.style.transform = '';
-        if (hintTrash) hintTrash.style.opacity = '0';
-        if (hintKeep) hintKeep.style.opacity = '0';
+        clearDragFeedback();
 
         if (dx < -60) handleDecision('trash');
         else if (dx > 60) handleDecision('keep');
@@ -621,20 +790,14 @@ function initDragEvents() {
     }, { passive: true });
     card.addEventListener('touchmove', e => {
         if (!dragging) return;
-        const dx = e.touches[0].clientX - startX;
-        card.style.transform = `translate3d(${dx * 0.35}px, 0, 0) rotate(${dx * 0.02}deg)`;
-        if (dx < -30) { hintTrash.style.opacity = '1'; hintKeep.style.opacity = '0'; }
-        else if (dx > 30) { hintKeep.style.opacity = '1'; hintTrash.style.opacity = '0'; }
-        else { hintTrash.style.opacity = '0'; hintKeep.style.opacity = '0'; }
+        updateDragFeedback(e.touches[0].clientX - startX);
     }, { passive: true });
     card.addEventListener('touchend', e => {
         if (!dragging) return;
         dragging = false;
         card.classList.remove('is-dragging');
         const dx = e.changedTouches[0].clientX - startX;
-        card.style.transform = '';
-        if (hintTrash) hintTrash.style.opacity = '0';
-        if (hintKeep) hintKeep.style.opacity = '0';
+        clearDragFeedback();
         if (dx < -60) handleDecision('trash');
         else if (dx > 60) handleDecision('keep');
     });

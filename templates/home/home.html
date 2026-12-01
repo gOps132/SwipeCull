@@ -314,10 +314,10 @@
 
     <!-- New Session Modal -->
     <dialog id="new-session-modal" aria-labelledby="new-session-title">
-        <div class="p-4 sm:p-6 space-y-4">
+        <div class="p-5 sm:p-6 space-y-4">
             <div>
-                <h3 id="new-session-title" class="text-sm font-bold text-slate-900">Start New Cull Session</h3>
-                <p class="text-xs text-slate-500 mt-1">
+                <h3 id="new-session-title" class="text-base font-extrabold tracking-tight text-slate-900">Start New Cull Session</h3>
+                <p class="text-xs text-slate-500 mt-0.5">
                     {% if drive_connected %}
                     Import photos from a Google Drive folder or start a sample session.
                     {% else %}
@@ -325,18 +325,18 @@
                     {% endif %}
                 </p>
             </div>
-            <form id="new-session-form" method="post" action="{% url 'create_session' %}" class="space-y-3">
+            <form id="new-session-form" method="post" action="{% url 'create_session' %}" class="space-y-3.5">
                 {% csrf_token %}
                 <input type="hidden" id="new-session-source" name="source" value="{% if drive_connected %}google_drive{% else %}demo{% endif %}">
 
                 {% if drive_connected %}
-                <div class="flex gap-1.5 p-1 bg-slate-100 rounded-xl">
+                <div class="flex gap-1 p-1 bg-slate-100 rounded-full border border-slate-200/80">
                     <button type="button" id="tab-source-drive" onclick="setNewSessionSource('google_drive')"
-                        class="flex-1 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white transition">
+                        class="nudge-pill flex-1 py-2 text-xs font-bold bg-slate-900 text-white">
                         Google Drive
                     </button>
                     <button type="button" id="tab-source-demo" onclick="setNewSessionSource('demo')"
-                        class="flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100 transition">
+                        class="nudge-pill flex-1 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/60">
                         Demo Photos
                     </button>
                 </div>
@@ -345,30 +345,34 @@
                     <nav id="drive-path" aria-label="Folder path"></nav>
                     <button type="button" id="drive-tree-toggle" aria-expanded="false">Folders</button>
                     <div class="drive-browser">
-                        <nav id="drive-tree" aria-label="My Drive folders"></nav>
-                        <section id="drive-contents" aria-label="Folder contents" tabindex="0">
+                        <nav id="drive-tree" aria-label="My Drive folders" class="custom-scroll"></nav>
+                        <section id="drive-contents" aria-label="Folder contents" tabindex="0" class="custom-scroll">
                             <div id="drive-grid"></div>
                             <p id="drive-status-message" role="status"></p>
                             <button type="button" id="drive-next" hidden>Load more</button>
                         </section>
                     </div>
-                    <label class="flex items-center gap-2 text-sm mt-3">
-                        <input id="drive-recursive" type="checkbox"> Include subfolders
-                    </label>
-                    <p class="text-xs mt-2" id="drive-import-summary"></p>
-                    <div id="drive-confirm" hidden class="text-sm mt-2">
-                        <p>This will search all folders in My Drive and import up to 100 photos as they are found.</p>
-                        <button type="button" id="drive-confirm-start">Search all of My Drive</button>
-                        <button type="button" id="drive-confirm-back">Back</button>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mt-3">
+                        <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                            <input id="drive-recursive" type="checkbox" class="rounded accent-emerald-500"> Include subfolders
+                        </label>
+                        <p class="text-xs text-slate-500" id="drive-import-summary"></p>
                     </div>
-                    <p id="drive-start-status" role="status" class="text-sm mt-2"></p>
+                    <div id="drive-confirm" hidden class="text-xs mt-2.5">
+                        <p>This will search all folders in My Drive and import up to 100 photos as they are found.</p>
+                        <div class="flex gap-2">
+                            <button type="button" id="drive-confirm-back">Back</button>
+                            <button type="button" id="drive-confirm-start">Search all of My Drive</button>
+                        </div>
+                    </div>
+                    <p id="drive-start-status" role="status" class="text-xs font-semibold text-slate-500 mt-2"></p>
                     <input type="hidden" id="drive-folder-id" name="drive_folder_id">
                     <input type="hidden" id="drive-folder-name" name="drive_folder_name">
                     <input type="hidden" id="drive-folder-key" name="drive_folder_key">
                 </div>
                 {% else %}
                 <a href="{% url 'google_drive_connect' %}"
-                    class="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition">
+                    class="nudge-pill flex items-center justify-center gap-2 w-full py-2.5 px-4 border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700">
                     <svg class="w-3.5 h-3.5" viewBox="0 0 48 48" fill="none">
                         <path d="M6 38l8-14 8 14H6z" fill="#34a853" />
                         <path d="M16 10l8 14 8-14H16z" fill="#4285f4" />
@@ -383,12 +387,12 @@
                         <label for="new-folder-name" class="block text-[11px] font-semibold text-slate-600 mb-1">Folder Name</label>
                         <input id="new-folder-name" name="folder_name" type="text" {% if not drive_connected %}required{% endif %} maxlength="255"
                             placeholder="e.g. Summer Trip 2026"
-                            class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-400">
+                            class="w-full px-3.5 py-2.5 text-xs rounded-2xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-400">
                     </div>
                     <div>
                         <label for="new-folder-provider" class="block text-[11px] font-semibold text-slate-600 mb-1">Cloud Provider</label>
                         <select id="new-folder-provider" name="provider"
-                            class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-400">
+                            class="w-full px-3.5 py-2.5 text-xs rounded-2xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-400">
                             <option value="google_drive">Google Drive</option>
                             <option value="dropbox">Dropbox</option>
                             <option value="onedrive">OneDrive</option>
@@ -398,15 +402,15 @@
                     <div>
                         <label for="new-folder-count" class="block text-[11px] font-semibold text-slate-600 mb-1">Photo Count</label>
                         <input id="new-folder-count" name="count" type="number" min="1" max="30" value="10"
-                            class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-400">
+                            class="w-full px-3.5 py-2.5 text-xs rounded-2xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-400">
                     </div>
                 </div>
 
-                <div class="flex gap-2 pt-2">
+                <div class="flex gap-2.5 pt-2">
                     <button type="button" id="new-session-cancel" onclick="closeNewSessionModal()"
-                        class="flex-1 py-2 text-xs font-semibold rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition">Cancel</button>
+                        class="nudge-pill flex-1 min-h-11 text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-100">Cancel</button>
                     <button type="submit" id="new-session-submit"
-                        class="flex-1 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white transition">Create Session</button>
+                        class="nudge-pill flex-1 min-h-11 text-xs font-extrabold bg-[#09B56A] hover:bg-[#07C773] text-[#0E0E0E]">Create Session</button>
                 </div>
             </form>
         </div>

@@ -474,7 +474,6 @@ def sessions_with_decisions(request):
         'home/sessions_with_decisions.html',
         {
             'sessions': sessions,
-            'generated_sql': str(sessions.query),
         },
     )
 

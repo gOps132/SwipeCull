@@ -1,0 +1,193 @@
+/*
+ * SwipeCull — Nudge Bubbly Theme
+ * Inspired by Shift Nudge's tactile pill geometry, dot-grid canvas,
+ * tight neo-grotesque typography, and springy micro-interactions.
+ */
+
+:root {
+    --nudge-bg: #f6f5f1;
+    --nudge-surface: #ffffff;
+    --nudge-surface-muted: #eeece6;
+    --nudge-border: rgba(14, 14, 14, 0.09);
+    --nudge-border-strong: rgba(14, 14, 14, 0.16);
+    --nudge-ink: #0e0e0e;
+    --nudge-ink-soft: #4a4a48;
+    --nudge-ink-muted: #767570;
+    --nudge-dot: rgba(14, 14, 14, 0.11);
+
+    /* Shift Nudge candy-crisp semantic spectrum */
+    --nudge-keep: #09b56a;
+    --nudge-keep-hover: #07c773;
+    --nudge-trash: #fe6770;
+    --nudge-trash-hover: #ff7981;
+    --nudge-amber: #fb6f30;
+    --nudge-gold: #df8604;
+    --nudge-sky: #00a3fe;
+    --nudge-violet: #a08bff;
+
+    --nudge-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --nudge-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --nudge-radius-card: 24px;
+    --nudge-radius-pill: 9999px;
+}
+
+html.dark {
+    --nudge-bg: #0e0e0e;
+    --nudge-surface: #171717;
+    --nudge-surface-muted: #222222;
+    --nudge-border: rgba(255, 255, 255, 0.09);
+    --nudge-border-strong: rgba(255, 255, 255, 0.18);
+    --nudge-ink: #f2f2ef;
+    --nudge-ink-soft: #b8b8b2;
+    --nudge-ink-muted: #82827c;
+    --nudge-dot: rgba(255, 255, 255, 0.11);
+}
+
+/* ── Typography & Canvas ── */
+body {
+    font-family: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif !important;
+    background-color: var(--nudge-bg) !important;
+    color: var(--nudge-ink);
+    background-image: radial-gradient(var(--nudge-dot) 1.25px, transparent 1.25px);
+    background-size: 22px 22px;
+    background-position: -1px -1px;
+    font-feature-settings: "ss01" on, "cv01" on;
+}
+
+h1, h2, h3, .nudge-display {
+    letter-spacing: -0.03em;
+}
+
+.nudge-num {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+}
+
+/* ── Bubbly Interactive Spring ── */
+.nudge-pill {
+    border-radius: var(--nudge-radius-pill);
+    transition: transform 0.22s var(--nudge-spring), background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.2s ease;
+}
+
+@media (hover: hover) {
+    .nudge-pill:not(:disabled):hover {
+        transform: translateY(-1.5px) scale(1.02);
+    }
+}
+
+.nudge-pill:not(:disabled):active {
+    transform: translateY(0) scale(0.96);
+}
+
+/* ── Shared Sticky Header ── */
+.nudge-header {
+    background: rgba(246, 245, 241, 0.84);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--nudge-border);
+}
+
+html.dark .nudge-header {
+    background: rgba(14, 14, 14, 0.84);
+}
+
+.nudge-nav-track {
+    background: var(--nudge-surface);
+    border: 1px solid var(--nudge-border);
+    border-radius: var(--nudge-radius-pill);
+    padding: 4px;
+    box-shadow: 0 2px 10px rgba(14, 14, 14, 0.04);
+}
+
+html.dark .nudge-nav-track {
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
+}
+
+.nudge-nav-link {
+    border-radius: var(--nudge-radius-pill);
+    color: var(--nudge-ink-soft);
+    transition: transform 0.2s var(--nudge-spring), background-color 0.16s ease, color 0.16s ease;
+}
+
+.nudge-nav-link:hover {
+    background: var(--nudge-surface-muted);
+    color: var(--nudge-ink);
+}
+
+.nudge-nav-link[aria-current="page"] {
+    background: var(--nudge-ink);
+    color: var(--nudge-bg);
+    font-weight: 700;
+    box-shadow: 0 2px 8px rgba(14, 14, 14, 0.16);
+}
+
+html.dark .nudge-nav-link[aria-current="page"] {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+@media (hover: hover) {
+    .nudge-nav-link:hover {
+        transform: translateY(-1px);
+    }
+}
+
+.nudge-nav-link:active {
+    transform: scale(0.96);
+}
+
+.nudge-brand-logo {
+    transition: transform 0.28s var(--nudge-spring);
+}
+
+.nudge-brand:hover .nudge-brand-logo {
+    transform: rotate(-7deg) scale(1.08);
+}
+
+/* ── Account Dropdown ── */
+.nudge-dropdown {
+    background: var(--nudge-surface);
+    border: 1px solid var(--nudge-border-strong);
+    border-radius: 20px;
+    box-shadow: 0 18px 40px -12px rgba(14, 14, 14, 0.18), 0 4px 12px rgba(14, 14, 14, 0.06);
+    transform-origin: top right;
+    animation: nudge-pop-in 0.18s var(--nudge-spring);
+}
+
+html.dark .nudge-dropdown {
+    box-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.7);
+}
+
+@keyframes nudge-pop-in {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.95);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+/* ── Secondary Page Harmonization (cards, tables, buttons) ── */
+main .rounded-xl,
+main .rounded-2xl {
+    border-radius: 20px;
+}
+
+.nudge-surface-card {
+    background: var(--nudge-surface);
+    border: 1px solid var(--nudge-border);
+    border-radius: var(--nudge-radius-card);
+}
+
+/* ── Reduced Motion ── */
+@media (prefers-reduced-motion: reduce) {
+    .nudge-pill,
+    .nudge-nav-link,
+    .nudge-brand-mark,
+    .nudge-dropdown {
+        transition: none !important;
+        animation: none !important;
+        transform: none !important;
+    }
+}

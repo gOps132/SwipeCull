@@ -6,12 +6,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SwipeCull — Dashboard</title>
+    <link rel="icon" type="image/svg+xml" href="{% static 'img/logo.svg' %}">
     <meta name="description" content="Triage your cloud photos with SwipeCull. Keep what matters, trash the rest.">
 
-    <!-- Google Fonts: Inter -->
+    <!-- Google Fonts: Plus Jakarta Sans + Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -21,7 +22,7 @@
             theme: {
                 extend: {
                     fontFamily: {
-                        sans: ['Inter', 'ui-sans-serif', 'system-ui'],
+                        sans: ['Plus Jakarta Sans', 'Inter', 'ui-sans-serif', 'system-ui'],
                     },
                 }
             }
@@ -29,6 +30,7 @@
     </script>
 
     <!-- Feature CSS -->
+    <link rel="stylesheet" href="{% static 'css/nudge_theme.css' %}">
     <link rel="stylesheet" href="{% static 'css/home/home.css' %}">
     <link rel="stylesheet" href="{% static 'css/user_settings/dark_mode.css' %}">
     {% include 'home/drive_picker_styles.html' %}
@@ -39,154 +41,222 @@
     {% include "includes/signed_in_header.html" %}
 
 
-    <main class="flex flex-col lg:flex-row min-h-[calc(100vh-56px)] lg:h-[calc(100vh-56px)] lg:overflow-hidden">
+    <main id="triage-stage" class="relative flex flex-col items-center justify-between h-[calc(100dvh-56px)] overflow-hidden px-3 py-2.5 sm:px-6 sm:py-3.5 gap-2.5 sm:gap-3">
+
+        <div id="stage-glow" aria-hidden="true"></div>
 
         <!-- ════════════════════════════════════════
-         LEFT SIDEBAR: Drive Source Explorer
-    ════════════════════════════════════════ -->
-        <aside class="w-full lg:w-64 bg-white border-t lg:border-t-0 lg:border-r border-slate-200 flex flex-col justify-between flex-shrink-0 order-2 lg:order-1">
+             FLOATING STUDIO HUD (Sessions · Progress · Review)
+        ════════════════════════════════════════ -->
+        <div class="relative z-20 shrink-0 flex w-full max-w-5xl flex-wrap items-center justify-between gap-2">
 
-            <!-- Top: Account info + folder tree -->
-            <div class="p-4 overflow-y-auto custom-scroll space-y-5">
+            <!-- Left: Session switcher popover + New session -->
+            <div class="flex items-center gap-2">
+                <div class="relative" id="sessions-menu-root">
+                    <button type="button" id="sessions-menu-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="sessions-menu"
+                        class="nudge-pill inline-flex min-h-11 items-center gap-2 border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-900 shadow-sm hover:bg-slate-100">
+                        <span class="h-2 w-2 rounded-full {% if drive_connected %}bg-emerald-500{% else %}bg-amber-400{% endif %}" aria-hidden="true"></span>
+                        <span class="max-w-[160px] sm:max-w-[220px] truncate">{% if active_session %}{{ active_session.folder_name|default:"Untitled Session" }}{% else %}Sample photos{% endif %}</span>
+                        <svg aria-hidden="true" class="h-3.5 w-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                        </svg>
+                    </button>
 
-                <!-- Connected Drive row -->
-                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100 space-y-2">
-                    <div class="flex items-center gap-3">
-                        <div class="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center flex-shrink-0 shadow-sm">
-                            <svg class="w-4 h-4" viewBox="0 0 48 48" fill="none">
-                                <path d="M6 38l8-14 8 14H6z" fill="#34a853" />
-                                <path d="M16 10l8 14 8-14H16z" fill="#4285f4" />
-                                <path d="M26 38l8-14 8 14H26z" fill="#fbbc05" />
-                            </svg>
-                        </div>
-                        <div class="min-w-0 flex-1">
-                            <p class="text-xs font-semibold text-slate-800 truncate">{% if drive_connection %}{{ drive_connection.get_provider_display }}{% else %}Google Drive{% endif %}</p>
-                            <p class="text-[11px] text-slate-400 truncate">{% if drive_connected %}Connected{% else %}Demo Mode{% endif %}{% if request.user.email %} · {{ request.user.email }}{% endif %}</p>
-                        </div>
-                    </div>
-                    {% if drive_connected %}
-                    <form method="post" action="{% url 'google_drive_disconnect' %}">
-                        {% csrf_token %}
-                        <button type="submit"
-                            class="w-full py-1.5 text-[11px] font-medium text-slate-600 hover:text-red-600 bg-white border border-slate-200 hover:border-red-200 rounded-lg transition">
-                            Disconnect Drive
-                        </button>
-                    </form>
-                    {% else %}
-                    <a href="{% url 'google_drive_connect' %}"
-                        class="block w-full text-center py-1.5 text-[11px] font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition">
-                        Connect Google Drive
-                    </a>
-                    {% endif %}
-                </div>
-
-                <!-- Source folders -->
-                <div class="space-y-1">
-                    <div class="flex items-center justify-between px-2 mb-2">
-                        <h2 class="text-sm font-semibold text-slate-800">Sessions</h2>
-                        <button type="button" onclick="openNewSessionModal()"
-                            class="min-h-11 px-2 text-xs font-semibold text-slate-700 rounded-lg hover:bg-slate-100">
-                            New session
-                        </button>
-                    </div>
-
-                    {% if sessions %}
-                        {% for s in sessions %}
-                        <a href="{% url 'session_detail' s.id %}"{% if active_session and s.id == active_session.id %} aria-current="page"{% endif %}
-                            class="w-full min-h-11 flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-left {% if active_session and s.id == active_session.id %}font-medium bg-slate-100 text-slate-900{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
-                            <div class="flex items-center gap-2 truncate">
-                                <svg class="w-4 h-4 {% if active_session and s.id == active_session.id %}text-amber-500{% else %}text-slate-400{% endif %} flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                                    <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
-                                </svg>
-                                <span class="truncate">{{ s.folder_name|default:"Untitled Session" }}</span>
+                    <!-- Floating Sessions & Drive Popover -->
+                    <div id="sessions-menu" class="nudge-dropdown hidden absolute left-0 top-full mt-2 w-72 sm:w-80 p-3 z-40 space-y-3">
+                        <!-- Drive Connection -->
+                        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-100 space-y-2.5">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center flex-shrink-0 shadow-sm">
+                                    <svg class="w-4 h-4" viewBox="0 0 48 48" fill="none">
+                                        <path d="M6 38l8-14 8 14H6z" fill="#34a853" />
+                                        <path d="M16 10l8 14 8-14H16z" fill="#4285f4" />
+                                        <path d="M26 38l8-14 8 14H26z" fill="#fbbc05" />
+                                    </svg>
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <p class="text-xs font-bold text-slate-900 truncate">{% if drive_connection %}{{ drive_connection.get_provider_display }}{% else %}Google Drive{% endif %}</p>
+                                    <p class="text-[11px] text-slate-500 truncate">{% if drive_connected %}Connected{% else %}Demo Mode{% endif %}{% if request.user.email %} · {{ request.user.email }}{% endif %}</p>
+                                </div>
                             </div>
-                            <span class="flex items-center gap-1 flex-shrink-0">
-                                {% if s.status == 'completed' %}
-                                <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" title="Completed">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-                                </svg>
-                                {% endif %}
-                                <span class="text-[10px] {% if active_session and s.id == active_session.id %}bg-slate-200 text-slate-600 font-semibold rounded-full{% else %}text-slate-400{% endif %} px-1.5 py-0.5">{{ s.media_files.count }}</span>
-                            </span>
-                        </a>
-                        {% endfor %}
-                    {% else %}
-                        <div class="px-2">
-                            <p class="text-sm font-medium text-slate-700">Sample photos</p>
-                            <p class="mt-1 text-xs text-slate-500">Try sorting these photos, or start a session to review a folder.</p>
+                            {% if drive_connected %}
+                            <form method="post" action="{% url 'google_drive_disconnect' %}">
+                                {% csrf_token %}
+                                <button type="submit"
+                                    class="nudge-pill w-full py-2 text-[11px] font-semibold text-slate-600 hover:text-red-600 bg-white border border-slate-200 hover:border-red-200">
+                                    Disconnect Drive
+                                </button>
+                            </form>
+                            {% else %}
+                            <a href="{% url 'google_drive_connect' %}"
+                                class="nudge-pill block w-full text-center py-2 text-[11px] font-bold text-white bg-slate-900 hover:bg-slate-800">
+                                Connect Google Drive
+                            </a>
+                            {% endif %}
                         </div>
-                    {% endif %}
+
+                        <!-- Sessions List -->
+                        <div class="space-y-1 max-h-60 overflow-y-auto custom-scroll">
+                            <div class="flex items-center justify-between px-2 mb-1">
+                                <h2 class="text-xs font-bold text-slate-900">Sessions</h2>
+                                <button type="button" onclick="openNewSessionModal()"
+                                    class="nudge-pill px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100">
+                                    + New session
+                                </button>
+                            </div>
+
+                            {% if sessions %}
+                                {% for s in sessions %}
+                                <a href="{% url 'session_detail' s.id %}"{% if active_session and s.id == active_session.id %} aria-current="page"{% endif %}
+                                    class="w-full min-h-10 flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs text-left {% if active_session and s.id == active_session.id %}font-bold bg-slate-100 text-slate-900{% else %}font-medium text-slate-600 hover:bg-slate-50{% endif %}">
+                                    <div class="flex items-center gap-2 truncate">
+                                        <svg class="w-4 h-4 {% if active_session and s.id == active_session.id %}text-amber-500{% else %}text-slate-400{% endif %} flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                                            <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
+                                        </svg>
+                                        <span class="truncate">{{ s.folder_name|default:"Untitled Session" }}</span>
+                                    </div>
+                                    <span class="flex items-center gap-1 flex-shrink-0">
+                                        {% if s.status == 'completed' %}
+                                        <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" title="Completed">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                                        </svg>
+                                        {% endif %}
+                                        <span class="nudge-num text-[10px] {% if active_session and s.id == active_session.id %}bg-slate-200 text-slate-700 font-bold rounded-full{% else %}text-slate-400{% endif %} px-1.5 py-0.5">{{ s.media_files.count }}</span>
+                                    </span>
+                                </a>
+                                {% endfor %}
+                            {% else %}
+                                <div class="px-2 py-1.5">
+                                    <p class="text-xs font-bold text-slate-800">Sample photos</p>
+                                    <p class="mt-0.5 text-[11px] text-slate-500">Try sorting these photos, or start a session to review a folder.</p>
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
                 </div>
 
-            </div>
-
-        </aside>
-
-
-        <!-- ════════════════════════════════════════
-         CENTER STAGE: The Triage Canvas
-    ════════════════════════════════════════ -->
-        <section class="w-full lg:w-auto flex-1 min-h-[480px] lg:min-h-0 flex flex-col items-center justify-between p-4 gap-3 overflow-hidden relative order-1 lg:order-2">
-
-            <div class="flex w-full max-w-4xl items-center justify-between gap-2">
-                <span id="mobile-remaining" class="text-xs font-medium text-slate-600 sm:invisible">8 remaining</span>
-                <button type="button" onclick="toggleShortcutsModal()" aria-controls="shortcuts-modal"
-                    class="min-h-11 rounded-md px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">
-                    Keyboard shortcuts
+                <button type="button" onclick="openNewSessionModal()"
+                    class="nudge-pill hidden sm:inline-flex min-h-11 items-center gap-1 border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-100">
+                    <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                    </svg>
+                    <span>New</span>
                 </button>
             </div>
 
-            <div id="import-controls" hidden class="text-center text-sm">
-                <p id="import-message" role="status"></p>
-                <button type="button" id="import-retry" onclick="advanceImport('retry')" hidden class="underline mr-2">Retry</button>
-                <button type="button" id="import-stop" onclick="advanceImport('stop')" class="underline">Stop loading</button>
+            <!-- Center/Right: Live Progress Pill + Review Trash + Shortcuts ? -->
+            <div class="flex flex-wrap items-center gap-2">
+                <div class="flex items-center gap-2.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 shadow-sm">
+                    <div class="flex items-center gap-2">
+                        <span id="progress-text" class="nudge-num text-xs font-extrabold text-slate-900">0 / 8</span>
+                        <div id="progress-track" class="hidden sm:block h-2 w-16 md:w-20 bg-slate-100 rounded-full overflow-hidden">
+                            <div id="progress-bar" class="h-full rounded-full" style="width: 0%;"></div>
+                        </div>
+                    </div>
+
+                    <span class="h-3.5 w-px bg-slate-200" aria-hidden="true"></span>
+
+                    <div class="flex items-center gap-1.5 text-[11px] font-bold">
+                        <span id="keep-count-text" class="nudge-num inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-700">✓ 0 kept</span>
+                        <span id="trash-count-text" class="nudge-num inline-flex items-center rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-rose-700">✗ 0 trashed</span>
+                    </div>
+
+                    <span class="hidden md:inline-block h-3.5 w-px bg-slate-200" aria-hidden="true"></span>
+
+                    <div class="hidden md:flex items-center gap-1.5 text-[11px] text-slate-500" title="Size marked for trash — marking a photo does not move it yet">
+                        <span id="remaining-stat" class="nudge-num font-semibold"><span id="files-remaining" class="font-bold text-slate-800">8</span> left</span>
+                        <span aria-hidden="true">·</span>
+                        <span class="sr-only">Size marked for trash</span>
+                        <span id="space-cleared" class="nudge-num font-bold text-slate-800">0.0 MB</span>
+                    </div>
+                </div>
+
+                <span id="mobile-remaining" class="sr-only">8 remaining</span>
+
+                <button type="button" id="review-trash" onclick="handleFinalize()" aria-haspopup="dialog" disabled
+                    title="Marking a photo for Trash does not move it yet"
+                    class="nudge-pill inline-flex min-h-11 items-center gap-1.5 border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-800 shadow-sm enabled:hover:bg-slate-100 disabled:opacity-45 disabled:cursor-not-allowed">
+                    <span>Review trash changes</span>
+                </button>
+
+                <button type="button" onclick="toggleShortcutsModal()" aria-controls="shortcuts-modal" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"
+                    class="nudge-pill inline-flex h-11 w-11 items-center justify-center border border-slate-200 bg-white text-xs font-extrabold text-slate-700 shadow-sm hover:bg-slate-100">
+                    ?
+                </button>
             </div>
+        </div>
 
-            <!-- Triage Card Canvas -->
-            <div class="flex-1 min-h-0 w-full max-w-4xl flex items-center justify-center relative select-none" id="card-wrapper">
+        <div id="import-controls" hidden class="relative z-10 text-center text-sm">
+            <p id="import-message" role="status"></p>
+            <button type="button" id="import-retry" onclick="advanceImport('retry')" hidden class="underline mr-2">Retry</button>
+            <button type="button" id="import-stop" onclick="advanceImport('stop')" class="underline">Stop loading</button>
+        </div>
 
-                <!-- The Swipable Card -->
-                <div id="triage-card"
-                    class="w-full h-full bg-white rounded-2xl shadow-xl shadow-slate-200/80 border border-slate-200/80 overflow-hidden flex flex-col relative">
+        <!-- ════════════════════════════════════════
+             HERO PHOTO DECK
+        ════════════════════════════════════════ -->
+        <div class="relative z-10 flex-1 min-h-0 w-full max-w-4xl flex items-center justify-center select-none my-1" id="card-wrapper">
 
-                    <!-- Photo container -->
-                    <div class="relative flex-1 min-h-0 bg-slate-900 overflow-hidden group flex items-center justify-center">
-                        <img id="triage-img" src="" alt="Photo to triage"
-                            class="w-full h-full object-contain pointer-events-none transition-transform duration-200">
+            <!-- Stacked peeking deck cards -->
+            <div class="deck-ghost deck-ghost--2" aria-hidden="true"></div>
+            <div class="deck-ghost deck-ghost--1" aria-hidden="true"></div>
 
-                        <!-- Hint overlay: Trash (shown on left drag) -->
-                        <div id="hint-trash" class="absolute inset-0 bg-red-600/30 flex items-center justify-center">
-                            <span
-                                class="border-2 border-red-500 text-red-500 font-extrabold text-2xl tracking-widest px-4 py-1.5 rounded-xl rotate-[-15deg] uppercase bg-white/90">TRASH</span>
-                        </div>
+            <!-- The Swipable Card -->
+            <div id="triage-card"
+                class="w-full h-full bg-white overflow-hidden flex flex-col relative">
 
-                        <!-- Hint overlay: Keep (shown on right drag) -->
-                        <div id="hint-keep" class="absolute inset-0 bg-emerald-600/30 flex items-center justify-center">
-                            <span
-                                class="border-2 border-emerald-500 text-emerald-600 font-extrabold text-2xl tracking-widest px-4 py-1.5 rounded-xl rotate-[15deg] uppercase bg-white/90">KEEP</span>
-                        </div>
+                <!-- Photo container -->
+                <div class="relative flex-1 min-h-0 bg-slate-900 overflow-hidden group flex items-center justify-center">
+                    <img id="triage-img-bg" src="" alt="" aria-hidden="true"
+                        class="triage-img-bg pointer-events-none select-none">
+                    <img id="triage-img" src="" alt="Photo to triage"
+                        class="relative z-10 w-full h-full object-contain pointer-events-none transition-transform duration-200">
+
+                    <!-- Hint overlay: Trash (shown on left drag) -->
+                    <div id="hint-trash" class="absolute inset-0 z-20 bg-[#FE6770]/25 flex items-center justify-center">
+                        <span class="stamp-pill stamp-pill--trash">
+                            <svg aria-hidden="true" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                            TRASH
+                        </span>
                     </div>
 
-                    <!-- Metadata footer -->
-                    <div class="photo-footer bg-white border-t border-slate-100">
-                        <div class="min-w-0">
-                            <p id="img-name" class="text-sm font-semibold text-slate-800 truncate">—</p>
-                            <p class="photo-details text-xs text-slate-500">
-                                <span id="img-meta">—</span>
-                                <span id="img-date">—</span>
-                            </p>
-                        </div>
-                        <div class="photo-zoom" role="group" aria-label="Photo zoom">
-                            <button type="button" id="btn-zoom-out" onclick="adjustZoom(-0.25)" aria-label="Zoom out" disabled>−</button>
-                            <span id="zoom-level" role="status">100%</span>
-                            <button type="button" id="btn-zoom-in" onclick="adjustZoom(0.25)" aria-label="Zoom in">+</button>
-                        </div>
+                    <!-- Hint overlay: Keep (shown on right drag) -->
+                    <div id="hint-keep" class="absolute inset-0 z-20 bg-[#09B56A]/25 flex items-center justify-center">
+                        <span class="stamp-pill stamp-pill--keep">
+                            <svg aria-hidden="true" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                            </svg>
+                            KEEP
+                        </span>
                     </div>
+                </div>
 
+                <!-- Metadata footer -->
+                <div class="photo-footer bg-white border-t border-slate-100">
+                    <div class="min-w-0">
+                        <p id="img-name" class="text-sm font-bold text-slate-900 truncate">—</p>
+                        <p class="photo-details text-xs text-slate-500">
+                            <span id="img-meta">—</span>
+                            <span id="img-date">—</span>
+                        </p>
+                    </div>
+                    <div class="photo-zoom" role="group" aria-label="Photo zoom">
+                        <button type="button" id="btn-zoom-out" onclick="adjustZoom(-0.25)" aria-label="Zoom out" disabled>−</button>
+                        <span id="zoom-level" role="status">100%</span>
+                        <button type="button" id="btn-zoom-in" onclick="adjustZoom(0.25)" aria-label="Zoom in">+</button>
+                    </div>
                 </div>
 
             </div>
 
+        </div>
+
+        <!-- ════════════════════════════════════════
+             ACTION PILLS + LIVE THUMBNAIL FILMSTRIP
+        ════════════════════════════════════════ -->
+        <div class="relative z-10 shrink-0 flex w-full max-w-4xl flex-col items-center gap-2">
             <div class="review-actions" role="group" aria-label="Photo review actions">
                 <button type="button" id="btn-trash" onclick="handleDecision('trash')"
                     class="action-btn action-btn--trash" aria-keyshortcuts="ArrowLeft">
@@ -215,67 +285,11 @@
                 </button>
             </div>
 
-
-        </section>
-
-
-        <!-- ════════════════════════════════════════
-         RIGHT SIDEBAR: Session Stats & Trash Bin
-    ════════════════════════════════════════ -->
-        <aside class="w-full lg:w-72 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col justify-between flex-shrink-0 order-3">
-
-            <div class="p-5 space-y-6 overflow-y-auto custom-scroll flex-1">
-
-                <!-- Progress block -->
-                <div class="space-y-2">
-                    <div class="flex items-center justify-between text-xs">
-                        <span class="font-semibold text-slate-700">Triage Progress</span>
-                        <span id="progress-text" class="text-slate-500 font-mono text-[11px]">0 / 8</span>
-                    </div>
-                    <div id="progress-track" class="h-2 bg-slate-100 rounded-full overflow-hidden">
-                        <div id="progress-bar" class="h-full bg-slate-900 rounded-full transition-all duration-300"
-                            style="width: 0%;"></div>
-                    </div>
-                    <div class="flex justify-between text-[11px] text-slate-400 pt-0.5">
-                        <span id="keep-count-text">✓ 0 kept</span>
-                        <span id="trash-count-text">✗ 0 trashed</span>
-                    </div>
-                </div>
-
-                <!-- Stats summary cards -->
-                <div class="grid grid-cols-2 gap-2.5">
-                    <div id="remaining-stat" class="p-3 bg-slate-50 border border-slate-100 rounded-xl">
-                        <p class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Remaining</p>
-                        <p id="files-remaining" class="text-xl font-bold text-slate-900 mt-0.5">8</p>
-                    </div>
-                    <div class="p-3 bg-slate-50 border border-slate-100 rounded-xl">
-                        <p class="text-xs font-medium text-slate-500">Size marked for trash</p>
-                        <p id="space-cleared" class="text-base font-semibold text-slate-900 mt-0.5">0.0 MB</p>
-                    </div>
-                </div>
-
-                <!-- Recent decisions list -->
-                <div class="space-y-2">
-                    <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Recent Decisions
-                    </p>
-                    <ul id="history-list"
-                        class="divide-y divide-slate-100 bg-slate-50 border border-slate-100 rounded-xl overflow-hidden text-xs">
-                        <li class="px-4 py-3 flex items-center gap-3 text-slate-400 text-xs italic">No decisions
-                            yet…</li>
-                    </ul>
-                </div>
-
+            <!-- Live Thumbnail Filmstrip -->
+            <div id="filmstrip-bar" aria-label="Photo queue" class="filmstrip-shell w-full">
+                <div id="filmstrip-track" class="filmstrip-track custom-scroll"></div>
             </div>
-
-            <div class="p-4 border-t border-slate-100 bg-white">
-                <button type="button" id="review-trash" onclick="handleFinalize()" aria-haspopup="dialog" disabled
-                    class="w-full min-h-11 border border-slate-200 enabled:hover:bg-slate-50 text-slate-700 font-semibold text-sm rounded-lg disabled:opacity-50 disabled:cursor-not-allowed">
-                    Review trash changes
-                </button>
-                <p class="text-xs text-slate-500 mt-2">Marking a photo for Trash does not move it yet.</p>
-            </div>
-
-        </aside>
+        </div>
 
     </main>
 

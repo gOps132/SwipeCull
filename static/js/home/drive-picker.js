@@ -116,39 +116,76 @@ const drivePicker = (() => {
         get('drive-tree-toggle').setAttribute('aria-expanded', String(show));
     }
 
+    const CHEVRON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+    const TREE_FOLDER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4.6a2 2 0 011.4.58l1.42 1.42a2 2 0 001.41.58H19a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>';
+    const FINDER_FOLDER_SVG = `<svg viewBox="0 0 80 64" fill="none" aria-hidden="true">
+        <defs>
+            <linearGradient id="sc-folder-back" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#8b8b91"/>
+                <stop offset="100%" stop-color="#6b6b71"/>
+            </linearGradient>
+            <linearGradient id="sc-folder-front" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#9e9ea4"/>
+                <stop offset="100%" stop-color="#76767c"/>
+            </linearGradient>
+        </defs>
+        <path d="M4 12C4 8.686 6.686 6 10 6h18.5c2.2 0 4.2 1.1 5.4 2.9L36 12h34c3.314 0 6 2.686 6 6v34c0 3.314-2.686 6-6 6H10c-3.314 0-6-2.686-6-6V12z" fill="url(#sc-folder-back)"/>
+        <rect x="4" y="16" width="72" height="42" rx="7" fill="url(#sc-folder-front)"/>
+        <rect x="4" y="16" width="72" height="1.2" rx="0.6" fill="rgba(255,255,255,0.28)"/>
+    </svg>`;
+
     function renderTree() {
         const container = get('drive-tree');
         const focused = container.contains(document.activeElement) ? document.activeElement.dataset.node : null;
         function node(lineage) {
             const folder = lineage.at(-1);
             const branch = branches.get(folder.id);
-            const row = document.createElement('li');
-            const expand = button(branch?.open ? '⌄' : '›', () => toggle(lineage));
+            const li = document.createElement('li');
+            const row = document.createElement('div');
+            row.className = 'drive-tree-row';
+
+            const expand = button('', () => toggle(lineage));
+            expand.className = 'drive-tree-expand';
+            expand.innerHTML = CHEVRON_SVG;
             expand.dataset.node = `expand:${folder.id}`;
             expand.setAttribute('aria-label', `${branch?.open ? 'Collapse' : 'Expand'} ${folder.name}`);
             expand.setAttribute('aria-expanded', String(!!branch?.open));
-            const label = button(folder.name, () => {
+
+            const label = button('', () => {
                 navigate(lineage);
                 if (get('drive-tree').parentElement.classList.contains('folders-open')) {
                     showFolders(false);
                     get('drive-tree-toggle').focus();
                 }
             });
+            label.className = 'drive-tree-label';
             label.dataset.node = `folder:${folder.id}`;
             if (folder.id === path.at(-1).id) label.setAttribute('aria-current', 'location');
+            label.innerHTML = TREE_FOLDER_SVG;
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'drive-tree-name';
+            nameSpan.textContent = folder.name;
+            label.append(nameSpan);
+
             row.append(expand, label);
+            li.append(row);
             if (branch?.open) {
                 const list = document.createElement('ul');
                 for (const child of branch.items) list.append(node([...lineage, child]));
-                row.append(list);
-                if (branch.loading) row.append(' Loading…');
-                else if (branch.error || branch.next) {
+                li.append(list);
+                if (branch.loading) {
+                    const loading = document.createElement('p');
+                    loading.className = 'drive-tree-more';
+                    loading.textContent = 'Loading…';
+                    li.append(loading);
+                } else if (branch.error || branch.next) {
                     const more = button(branch.error ? 'Retry' : 'More folders', () => loadBranch(lineage, branch));
+                    more.className = 'drive-tree-more';
                     more.dataset.node = `more:${folder.id}`;
-                    row.append(more);
+                    li.append(more);
                 }
             }
-            return row;
+            return li;
         }
         const list = document.createElement('ul');
         list.append(node([root]));
@@ -194,13 +231,14 @@ const drivePicker = (() => {
             navigate([...path, item]);
             get('drive-contents').focus();
         }) : document.createElement('div');
-        el.className = 'drive-tile';
+        el.className = `drive-tile ${item.folder ? 'drive-tile--folder' : 'drive-tile--photo'}`;
+        el.title = item.name;
         const preview = document.createElement('span');
         preview.className = 'drive-tile-preview';
         preview.setAttribute('aria-hidden', 'true');
         preview.innerHTML = item.folder
-            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6h6l2 2h10v12H3z"/></svg>'
-            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 17 5-5 4 4 3-3 6 6"/></svg>';
+            ? FINDER_FOLDER_SVG
+            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m3 17 5-5 4 4 3-3 6 6"/></svg>';
         if (item.thumbnail) {
             const img = document.createElement('img');
             img.src = item.thumbnail;
@@ -211,6 +249,7 @@ const drivePicker = (() => {
             preview.append(img);
         }
         const name = document.createElement('span');
+        name.className = 'drive-tile-name';
         name.textContent = item.name;
         el.append(preview, name);
         return el;

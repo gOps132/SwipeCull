@@ -332,8 +332,9 @@ class HomeSwipeFlowTests(TestCase):
 
     def test_signed_in_pages_share_navigation_and_mark_the_current_page(self):
         self.client.force_login(self.user)
-        destinations = ('home', 'analytics', 'decision_log', 'sessions_with_decisions', 'profile', 'user_settings')
-        pages = [(reverse(name), name) for name in destinations]
+        workspace_destinations = ('home', 'analytics', 'decision_log', 'sessions_with_decisions')
+        account_destinations = ('profile', 'user_settings')
+        pages = [(reverse(name), name) for name in workspace_destinations + account_destinations]
         pages.append((reverse('session_detail', args=[self.session.pk]), 'home'))
         for url, active in pages:
             with self.subTest(url=url):
@@ -341,11 +342,32 @@ class HomeSwipeFlowTests(TestCase):
                 self.assertTemplateUsed(resp, 'includes/signed_in_header.html')
                 header = resp.content.decode().split('<header', 1)[1].split('</header>', 1)[0]
                 nav = header.split('<nav', 1)[1].split('</nav>', 1)[0]
-                self.assertEqual(nav.count('aria-current="page"'), 1)
-                self.assertIn(f'href="{reverse(active)}" aria-current="page"', nav)
-                links = [nav.index(f'href="{reverse(name)}"') for name in destinations]
-                self.assertEqual(links, sorted(links))
-                self.assertIn(f'method="post" action="{reverse("logout")}"', header)
+                account_menu = header.split('id="account-menu"', 1)[1].split('<!-- Mobile Workspace Drawer -->', 1)[0]
+
+                # 4 workspace links in order, each with an icon
+                workspace_links = [nav.index(f'href="{reverse(name)}"') for name in workspace_destinations]
+                self.assertEqual(workspace_links, sorted(workspace_links))
+                self.assertEqual(nav.count('<svg '), 4)
+                for account_name in account_destinations:
+                    self.assertNotIn(f'href="{reverse(account_name)}"', nav)
+
+                # Account dropdown holds Profile, Settings, and POST Sign out with icons
+                account_links = [account_menu.index(f'href="{reverse(name)}"') for name in account_destinations]
+                self.assertEqual(account_links, sorted(account_links))
+                self.assertIn(f'method="post" action="{reverse("logout")}"', account_menu)
+                self.assertIn(f'@{self.user.username}', account_menu)
+                self.assertEqual(account_menu.count('<svg '), 3)
+
+                # Active page indicator matches workspace nav or account dropdown
+                if active in workspace_destinations:
+                    self.assertEqual(nav.count('aria-current="page"'), 1)
+                    self.assertIn(f'href="{reverse(active)}" aria-current="page"', nav)
+                    self.assertEqual(account_menu.count('aria-current="page"'), 0)
+                else:
+                    self.assertEqual(nav.count('aria-current="page"'), 0)
+                    self.assertEqual(account_menu.count('aria-current="page"'), 1)
+                    self.assertIn(f'href="{reverse(active)}" role="menuitem" aria-current="page"', account_menu)
+
                 self.assertNotIn('toggleShortcutsModal', header)
                 self.assertNotIn(reverse('google_drive_connect'), header)
 

@@ -46,6 +46,8 @@ html.dark .hover\:bg-slate-800:hover { background-color: #475569; }
 html.dark .hover\:text-slate-900:hover,
 html.dark .hover\:text-slate-800:hover { color: #ffffff; }
 html.dark .hover\:ring-slate-400:hover { --tw-ring-color: #64748b; }
+html.dark .ring-slate-900 { --tw-ring-color: #cbd5e1; }
+html.dark .ring-offset-2 { --tw-ring-offset-color: #0f172a; }
 
 /* ── Accents (tinted instead of pastel) ── */
 html.dark .bg-emerald-50 { background-color: rgba(16, 185, 129, 0.12); }
@@ -84,7 +86,8 @@ html.dark ::placeholder { color: #64748b; }
    dark shadow. Overriding --tw-shadow-color is enough because the color
    utility already points --tw-shadow at --tw-shadow-colored. */
 html.dark [class*="shadow-slate-"] { --tw-shadow-color: rgba(0, 0, 0, 0.55); }
-html.dark .shadow-sm { --tw-shadow-color: rgba(0, 0, 0, 0.4); }
+html.dark .shadow-sm,
+html.dark .shadow-lg { --tw-shadow-color: rgba(0, 0, 0, 0.45); }
 
 /* ── Indigo accent (sidebar avatar) ── */
 html.dark .bg-indigo-100 { background-color: rgba(99, 102, 241, 0.18); }

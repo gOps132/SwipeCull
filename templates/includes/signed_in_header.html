@@ -1,22 +1,206 @@
 {% with current=request.resolver_match.url_name %}
-<header class="sticky top-0 z-30 flex min-h-14 flex-wrap items-center justify-between gap-x-4 border-b border-slate-200 bg-white px-4 lg:flex-nowrap" style="font-family: system-ui, sans-serif">
-    <a href="{% url 'home' %}" class="inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-bold text-slate-900">
-        <svg aria-hidden="true" class="h-7 w-7 rounded-lg bg-slate-900 p-1.5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" d="M3 7h18M3 12h18M3 17h18" />
-        </svg>
-        SwipeCull
-    </a>
-    <nav aria-label="Main navigation" class="flex w-full flex-wrap items-center gap-x-1 [&amp;>a]:inline-flex [&amp;>a]:min-h-11 [&amp;>a]:items-center [&amp;>a]:rounded-md [&amp;>a]:px-2 [&amp;>a]:text-xs [&amp;>a]:font-semibold [&amp;>a]:text-slate-700 [&amp;>a:hover]:bg-slate-50 lg:w-auto">
-        <a href="{% url 'home' %}"{% if current == 'home' or current == 'session_detail' %} aria-current="page" class="bg-slate-100"{% endif %}>Dashboard</a>
-        <a href="{% url 'analytics' %}"{% if current == 'analytics' %} aria-current="page" class="bg-slate-100"{% endif %}>Analytics</a>
-        <a href="{% url 'decision_log' %}"{% if current == 'decision_log' %} aria-current="page" class="bg-slate-100"{% endif %}>Decision Log</a>
-        <a href="{% url 'sessions_with_decisions' %}"{% if current == 'sessions_with_decisions' %} aria-current="page" class="bg-slate-100"{% endif %}>Active Sessions</a>
-        <a href="{% url 'profile' %}"{% if current == 'profile' %} aria-current="page" class="bg-slate-100"{% endif %}>Profile</a>
-        <a href="{% url 'user_settings' %}"{% if current == 'user_settings' %} aria-current="page" class="bg-slate-100"{% endif %}>Settings</a>
-        <form method="post" action="{% url 'logout' %}">
-            {% csrf_token %}
-            <button type="submit" class="min-h-11 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Sign out</button>
-        </form>
-    </nav>
+<header class="sticky top-0 z-30 border-b border-slate-200 bg-white" style="font-family: system-ui, sans-serif">
+    <div class="flex h-14 items-center justify-between gap-3 px-4 md:grid md:grid-cols-[1fr_auto_1fr]">
+        <!-- Left: Brand -->
+        <a href="{% url 'home' %}" class="inline-flex min-h-11 items-center gap-2 justify-self-start rounded-md text-sm font-bold tracking-tight text-slate-900">
+            <svg aria-hidden="true" class="h-7 w-7 rounded-lg bg-slate-900 p-1.5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" d="M3 7h18M3 12h18M3 17h18" />
+            </svg>
+            <span>SwipeCull</span>
+        </a>
+
+        <!-- Center: Primary Workspace Tabs (Desktop) -->
+        <nav aria-label="Main navigation" class="hidden md:flex items-center gap-1 justify-self-center">
+            <a href="{% url 'home' %}"{% if current == 'home' or current == 'session_detail' %} aria-current="page"{% endif %}
+                class="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs transition-colors {% if current == 'home' or current == 'session_detail' %}bg-slate-100 font-semibold text-slate-900{% else %}font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+                <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" />
+                </svg>
+                <span>Dashboard</span>
+            </a>
+            <a href="{% url 'analytics' %}"{% if current == 'analytics' %} aria-current="page"{% endif %}
+                class="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs transition-colors {% if current == 'analytics' %}bg-slate-100 font-semibold text-slate-900{% else %}font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+                <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+                </svg>
+                <span>Analytics</span>
+            </a>
+            <a href="{% url 'decision_log' %}"{% if current == 'decision_log' %} aria-current="page"{% endif %}
+                class="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs transition-colors {% if current == 'decision_log' %}bg-slate-100 font-semibold text-slate-900{% else %}font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+                <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15a2.25 2.25 0 012.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z" />
+                </svg>
+                <span>Decision Log</span>
+            </a>
+            <a href="{% url 'sessions_with_decisions' %}"{% if current == 'sessions_with_decisions' %} aria-current="page"{% endif %}
+                class="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs transition-colors {% if current == 'sessions_with_decisions' %}bg-slate-100 font-semibold text-slate-900{% else %}font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+                <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z" />
+                </svg>
+                <span>Active Sessions</span>
+            </a>
+        </nav>
+
+        <!-- Right: Mobile Menu Button + Account Avatar Dropdown -->
+        <div class="flex items-center gap-1 justify-self-end">
+            <button type="button" id="mobile-nav-toggle" aria-expanded="false" aria-controls="mobile-nav-panel" aria-label="Toggle navigation menu"
+                class="md:hidden inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors">
+                <svg id="mobile-nav-icon-open" aria-hidden="true" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+                </svg>
+                <svg id="mobile-nav-icon-close" aria-hidden="true" class="hidden h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+
+            <div class="relative" id="account-menu-root">
+                <button type="button" id="account-menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" aria-label="Account menu"
+                    class="inline-flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">
+                    {% if request.user.profile.profile_image %}
+                    <img src="{{ request.user.profile.profile_image.url }}" alt="{{ request.user.username }}"
+                        class="h-8 w-8 rounded-full object-cover border border-slate-200 transition {% if current == 'profile' or current == 'user_settings' %}ring-2 ring-slate-900 ring-offset-2{% else %}hover:ring-2 hover:ring-slate-400{% endif %}">
+                    {% else %}
+                    <span class="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white select-none transition {% if current == 'profile' or current == 'user_settings' %}ring-2 ring-slate-900 ring-offset-2{% else %}hover:ring-2 hover:ring-slate-400{% endif %}">
+                        {{ request.user.username|first|upper }}
+                    </span>
+                    {% endif %}
+                </button>
+
+                <div id="account-menu" role="menu" aria-labelledby="account-menu-trigger"
+                    class="hidden absolute right-0 top-full mt-1.5 w-56 rounded-xl border border-slate-200 bg-white py-1.5 shadow-lg z-40">
+                    <div class="px-3 py-2 border-b border-slate-100">
+                        <p class="text-xs font-semibold text-slate-900 truncate">
+                            {{ request.user.profile.full_name|default:request.user.username }}
+                        </p>
+                        <p class="text-[11px] text-slate-500 truncate">@{{ request.user.username }}</p>
+                    </div>
+
+                    <div class="py-1">
+                        <a href="{% url 'profile' %}" role="menuitem"{% if current == 'profile' %} aria-current="page"{% endif %}
+                            class="flex min-h-10 items-center gap-2.5 px-3 text-xs transition-colors {% if current == 'profile' %}bg-slate-100 font-semibold text-slate-900{% else %}font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+                            <svg aria-hidden="true" class="h-4 w-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+                            </svg>
+                            <span>Profile</span>
+                        </a>
+                        <a href="{% url 'user_settings' %}" role="menuitem"{% if current == 'user_settings' %} aria-current="page"{% endif %}
+                            class="flex min-h-10 items-center gap-2.5 px-3 text-xs transition-colors {% if current == 'user_settings' %}bg-slate-100 font-semibold text-slate-900{% else %}font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+                            <svg aria-hidden="true" class="h-4 w-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                            <span>Settings</span>
+                        </a>
+                    </div>
+
+                    <div class="border-t border-slate-100 pt-1">
+                        <form method="post" action="{% url 'logout' %}">
+                            {% csrf_token %}
+                            <button type="submit" role="menuitem"
+                                class="flex min-h-10 w-full items-center gap-2.5 px-3 text-left text-xs font-medium text-red-600 hover:bg-red-50/60 transition-colors">
+                                <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h6a2 2 0 012 2v1" />
+                                </svg>
+                                <span>Sign out</span>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Workspace Drawer -->
+    <div id="mobile-nav-panel" aria-label="Mobile navigation" class="hidden md:hidden border-t border-slate-200 bg-white px-3 py-2 space-y-1">
+        <a href="{% url 'home' %}"{% if current == 'home' or current == 'session_detail' %} aria-current="page"{% endif %}
+            class="flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors {% if current == 'home' or current == 'session_detail' %}bg-slate-100 font-semibold text-slate-900{% else %}font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+            <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" />
+            </svg>
+            <span>Dashboard</span>
+        </a>
+        <a href="{% url 'analytics' %}"{% if current == 'analytics' %} aria-current="page"{% endif %}
+            class="flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors {% if current == 'analytics' %}bg-slate-100 font-semibold text-slate-900{% else %}font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+            <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+            </svg>
+            <span>Analytics</span>
+        </a>
+        <a href="{% url 'decision_log' %}"{% if current == 'decision_log' %} aria-current="page"{% endif %}
+            class="flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors {% if current == 'decision_log' %}bg-slate-100 font-semibold text-slate-900{% else %}font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+            <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15a2.25 2.25 0 012.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z" />
+            </svg>
+            <span>Decision Log</span>
+        </a>
+        <a href="{% url 'sessions_with_decisions' %}"{% if current == 'sessions_with_decisions' %} aria-current="page"{% endif %}
+            class="flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors {% if current == 'sessions_with_decisions' %}bg-slate-100 font-semibold text-slate-900{% else %}font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+            <svg aria-hidden="true" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z" />
+            </svg>
+            <span>Active Sessions</span>
+        </a>
+    </div>
 </header>
+<script>
+(() => {
+    const trigger = document.getElementById('account-menu-trigger');
+    const menu = document.getElementById('account-menu');
+    const root = document.getElementById('account-menu-root');
+    const mobileToggle = document.getElementById('mobile-nav-toggle');
+    const mobilePanel = document.getElementById('mobile-nav-panel');
+    const iconOpen = document.getElementById('mobile-nav-icon-open');
+    const iconClose = document.getElementById('mobile-nav-icon-close');
+
+    function setAccountOpen(open) {
+        if (!trigger || !menu) return;
+        menu.classList.toggle('hidden', !open);
+        trigger.setAttribute('aria-expanded', String(open));
+    }
+
+    function setMobileOpen(open) {
+        if (!mobileToggle || !mobilePanel) return;
+        mobilePanel.classList.toggle('hidden', !open);
+        mobileToggle.setAttribute('aria-expanded', String(open));
+        if (iconOpen) iconOpen.classList.toggle('hidden', open);
+        if (iconClose) iconClose.classList.toggle('hidden', !open);
+    }
+
+    if (trigger && menu) {
+        trigger.addEventListener('click', () => {
+            const next = menu.classList.contains('hidden');
+            setMobileOpen(false);
+            setAccountOpen(next);
+        });
+    }
+
+    if (mobileToggle && mobilePanel) {
+        mobileToggle.addEventListener('click', () => {
+            const next = mobilePanel.classList.contains('hidden');
+            setAccountOpen(false);
+            setMobileOpen(next);
+        });
+    }
+
+    document.addEventListener('click', (e) => {
+        if (root && !root.contains(e.target)) setAccountOpen(false);
+        if (mobilePanel && mobileToggle && !mobilePanel.contains(e.target) && !mobileToggle.contains(e.target)) {
+            setMobileOpen(false);
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            if (menu && !menu.classList.contains('hidden')) {
+                setAccountOpen(false);
+                trigger?.focus();
+            }
+            if (mobilePanel && !mobilePanel.classList.contains('hidden')) {
+                setMobileOpen(false);
+                mobileToggle?.focus();
+            }
+        }
+    });
+})();
+</script>
 {% endwith %}

@@ -330,6 +330,25 @@ class HomeSwipeFlowTests(TestCase):
         self.assertContains(resp, 'Sample photos')
         self.assertNotContains(resp, 'selectFolder(')
 
+    def test_signed_in_pages_share_navigation_and_mark_the_current_page(self):
+        self.client.force_login(self.user)
+        destinations = ('home', 'analytics', 'decision_log', 'sessions_with_decisions', 'profile', 'user_settings')
+        pages = [(reverse(name), name) for name in destinations]
+        pages.append((reverse('session_detail', args=[self.session.pk]), 'home'))
+        for url, active in pages:
+            with self.subTest(url=url):
+                resp = self.client.get(url)
+                self.assertTemplateUsed(resp, 'includes/signed_in_header.html')
+                header = resp.content.decode().split('<header', 1)[1].split('</header>', 1)[0]
+                nav = header.split('<nav', 1)[1].split('</nav>', 1)[0]
+                self.assertEqual(nav.count('aria-current="page"'), 1)
+                self.assertIn(f'href="{reverse(active)}" aria-current="page"', nav)
+                links = [nav.index(f'href="{reverse(name)}"') for name in destinations]
+                self.assertEqual(links, sorted(links))
+                self.assertIn(f'method="post" action="{reverse("logout")}"', header)
+                self.assertNotIn('toggleShortcutsModal', header)
+                self.assertNotIn(reverse('google_drive_connect'), header)
+
     def test_profile_and_settings_render_unified_nav_and_favicon(self):
         self.client.force_login(self.user)
         for url_name in ('profile', 'user_settings'):

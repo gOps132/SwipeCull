@@ -1,0 +1,22 @@
+{% with current=request.resolver_match.url_name %}
+<header class="sticky top-0 z-30 flex min-h-14 flex-wrap items-center justify-between gap-x-4 border-b border-slate-200 bg-white px-4 lg:flex-nowrap" style="font-family: system-ui, sans-serif">
+    <a href="{% url 'home' %}" class="inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-bold text-slate-900">
+        <svg aria-hidden="true" class="h-7 w-7 rounded-lg bg-slate-900 p-1.5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" d="M3 7h18M3 12h18M3 17h18" />
+        </svg>
+        SwipeCull
+    </a>
+    <nav aria-label="Main navigation" class="flex w-full flex-wrap items-center gap-x-1 [&amp;>a]:inline-flex [&amp;>a]:min-h-11 [&amp;>a]:items-center [&amp;>a]:rounded-md [&amp;>a]:px-2 [&amp;>a]:text-xs [&amp;>a]:font-semibold [&amp;>a]:text-slate-700 [&amp;>a:hover]:bg-slate-50 lg:w-auto">
+        <a href="{% url 'home' %}"{% if current == 'home' or current == 'session_detail' %} aria-current="page" class="bg-slate-100"{% endif %}>Dashboard</a>
+        <a href="{% url 'analytics' %}"{% if current == 'analytics' %} aria-current="page" class="bg-slate-100"{% endif %}>Analytics</a>
+        <a href="{% url 'decision_log' %}"{% if current == 'decision_log' %} aria-current="page" class="bg-slate-100"{% endif %}>Decision Log</a>
+        <a href="{% url 'sessions_with_decisions' %}"{% if current == 'sessions_with_decisions' %} aria-current="page" class="bg-slate-100"{% endif %}>Active Sessions</a>
+        <a href="{% url 'profile' %}"{% if current == 'profile' %} aria-current="page" class="bg-slate-100"{% endif %}>Profile</a>
+        <a href="{% url 'user_settings' %}"{% if current == 'user_settings' %} aria-current="page" class="bg-slate-100"{% endif %}>Settings</a>
+        <form method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="min-h-11 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Sign out</button>
+        </form>
+    </nav>
+</header>
+{% endwith %}

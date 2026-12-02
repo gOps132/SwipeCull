@@ -12,6 +12,10 @@
 <!-- PROJECT HEADER -->
 <br />
 <div align="center">
+  <a href="https://github.com/gOps132/SwipeCull">
+    <img src="static/img/logo.svg" alt="SwipeCull logo" width="88" height="88">
+  </a>
+
   <h3 align="center">SwipeCull</h3>
 
   <p align="center">

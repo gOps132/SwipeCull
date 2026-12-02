@@ -295,20 +295,77 @@
 
 
     <!-- ════════════════════════════════════════
-     FINALIZE MODAL (Confirmation dialog)
+     FINALIZE MODAL (Trash or Move to Folder)
 ════════════════════════════════════════ -->
-    <dialog id="finalize-modal" aria-labelledby="finalize-title" aria-describedby="finalize-description"
-        class="m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl border border-slate-200 bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-900/50">
-        <h2 id="finalize-title" class="text-base font-semibold">Apply trash changes?</h2>
-        <p id="finalize-description" class="mt-2 text-sm text-slate-500">
-            <span id="modal-trash-count" class="font-semibold text-slate-800">0 files</span> marked for trash.
-            Drive files move to Google Drive Trash. Demo files are removed from the session only.
-        </p>
-        <div class="mt-5 flex flex-wrap justify-end gap-2">
-            <button type="button" onclick="closeModal()" autofocus
-                class="min-h-11 rounded-lg border border-slate-200 px-4 text-sm font-semibold hover:bg-slate-50">Cancel</button>
-            <button type="button" onclick="confirmFinalize()"
-                class="min-h-11 rounded-lg bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800">Apply trash changes</button>
+    <dialog id="finalize-modal" aria-labelledby="finalize-title" aria-describedby="finalize-description" class="m-auto">
+        <div class="p-5 sm:p-6 space-y-4">
+            <div>
+                <h2 id="finalize-title" class="text-base font-extrabold tracking-tight text-slate-900">Apply trash changes?</h2>
+                <p id="finalize-description" class="mt-1 text-xs text-slate-500">
+                    <span id="modal-trash-count" class="font-bold text-slate-800">0 files</span> marked for trash.
+                    <span id="finalize-mode-help">Drive files move to Google Drive Trash. Demo files are removed from the session only.</span>
+                </p>
+            </div>
+
+            {% if drive_connected %}
+            <div class="flex gap-1 p-1 bg-slate-100 rounded-full border border-slate-200/80" role="tablist" aria-label="Cleanup destination">
+                <button type="button" id="tab-finalize-trash" role="tab" aria-selected="true" onclick="setFinalizeMode('trash')"
+                    class="nudge-pill flex-1 py-2 text-xs font-bold bg-slate-900 text-white">
+                    Google Drive Trash
+                </button>
+                <button type="button" id="tab-finalize-move" role="tab" aria-selected="false" onclick="setFinalizeMode('move')"
+                    class="nudge-pill flex-1 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/60">
+                    Move to Folder
+                </button>
+            </div>
+
+            <div id="move-folder-fields" hidden data-url="{% url 'google_drive_contents' %}" data-create-url="{% url 'google_drive_create_folder' %}" class="space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <nav id="move-path" aria-label="Destination folder path"></nav>
+                    <button type="button" id="move-new-folder-btn"
+                        class="nudge-pill inline-flex min-h-9 items-center gap-1.5 border border-slate-200 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-100">
+                        <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                        </svg>
+                        <span>New folder</span>
+                    </button>
+                </div>
+
+                <!-- Inline New Folder Creation Bar -->
+                <div id="move-new-folder-bar" hidden class="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-slate-50 border border-slate-200">
+                    <input id="move-new-folder-input" type="text" maxlength="255" placeholder="New folder name (e.g. Rejects)"
+                        aria-label="New folder name"
+                        class="flex-1 min-w-[160px] px-3 py-1.5 text-xs rounded-full border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-400">
+                    <button type="button" id="move-new-folder-create"
+                        class="nudge-pill px-3.5 py-1.5 text-xs font-extrabold bg-[#09B56A] hover:bg-[#07C773] text-[#0E0E0E]">
+                        Create
+                    </button>
+                    <button type="button" id="move-new-folder-cancel"
+                        class="nudge-pill px-3 py-1.5 text-xs font-semibold border border-slate-200 text-slate-600 hover:bg-slate-100">
+                        Cancel
+                    </button>
+                    <p id="move-new-folder-error" role="status" class="w-full text-[11px] font-semibold text-red-600 px-1" hidden></p>
+                </div>
+
+                <div class="drive-browser">
+                    <nav id="move-tree" aria-label="Destination Drive folders" class="custom-scroll"></nav>
+                    <section id="move-contents" aria-label="Subfolders" tabindex="0" class="custom-scroll">
+                        <div id="move-grid"></div>
+                        <p id="move-status-message" role="status"></p>
+                        <button type="button" id="move-next" hidden>Load more</button>
+                    </section>
+                </div>
+
+                <p id="move-destination-summary" class="text-xs font-semibold text-slate-600">Destination: My Drive</p>
+            </div>
+            {% endif %}
+
+            <div class="flex gap-2.5 pt-1">
+                <button type="button" onclick="closeModal()" autofocus
+                    class="nudge-pill flex-1 min-h-11 border border-slate-200 px-4 text-xs font-bold text-slate-700 hover:bg-slate-100">Cancel</button>
+                <button type="button" id="finalize-confirm-btn" onclick="confirmFinalize()"
+                    class="nudge-pill flex-1 min-h-11 bg-[#FE6770] hover:bg-[#FF7981] px-4 text-xs font-extrabold text-[#0E0E0E]">Apply trash changes</button>
+            </div>
         </div>
     </dialog>
 

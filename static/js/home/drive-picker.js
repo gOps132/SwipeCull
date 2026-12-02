@@ -377,3 +377,319 @@ const drivePicker = (() => {
         },
     };
 })();
+
+// ── Destination Folder Picker for "Move to Folder" in Finalize Modal ──
+const moveFolderPicker = (() => {
+    const get = id => document.getElementById(id);
+    const root = { id: 'root', key: '', name: 'My Drive', folder: true };
+    const CHEVRON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+    const TREE_FOLDER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4.6a2 2 0 011.4.58l1.42 1.42a2 2 0 001.41.58H19a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>';
+    const FINDER_FOLDER_SVG = `<svg viewBox="0 0 80 64" fill="none" aria-hidden="true">
+        <defs>
+            <linearGradient id="sc-move-folder-back" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#8b8b91"/>
+                <stop offset="100%" stop-color="#6b6b71"/>
+            </linearGradient>
+            <linearGradient id="sc-move-folder-front" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#9e9ea4"/>
+                <stop offset="100%" stop-color="#76767c"/>
+            </linearGradient>
+        </defs>
+        <path d="M4 12C4 8.686 6.686 6 10 6h18.5c2.2 0 4.2 1.1 5.4 2.9L36 12h34c3.314 0 6 2.686 6 6v34c0 3.314-2.686 6-6 6H10c-3.314 0-6-2.686-6-6V12z" fill="url(#sc-move-folder-back)"/>
+        <rect x="4" y="16" width="72" height="42" rx="7" fill="url(#sc-move-folder-front)"/>
+        <rect x="4" y="16" width="72" height="1.2" rx="0.6" fill="rgba(255,255,255,0.28)"/>
+    </svg>`;
+
+    let path = [root];
+    let pages = new Map();
+    let branches = new Map();
+    let active = false;
+    let creating = false;
+
+    function button(label, action) {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.textContent = label;
+        el.addEventListener('click', action);
+        return el;
+    }
+
+    async function loadFolders(folder, token) {
+        const query = new URLSearchParams({ folder: folder.key, folders: '1' });
+        if (token) query.set('page', token);
+        const response = await fetch(`${get('move-folder-fields').dataset.url}?${query}`);
+        if (!response.ok) throw new Error('Could not load folders.');
+        return response.json();
+    }
+
+    function updateSummary() {
+        const folder = path.at(-1);
+        const summaryEl = get('move-destination-summary');
+        if (summaryEl) summaryEl.textContent = `Destination: ${folder.name}`;
+        if (typeof updateFinalizeButtonLabel === 'function') updateFinalizeButtonLabel();
+    }
+
+    function renderTree() {
+        const container = get('move-tree');
+        if (!container) return;
+        const focused = container.contains(document.activeElement) ? document.activeElement.dataset.node : null;
+        function node(lineage) {
+            const folder = lineage.at(-1);
+            const branch = branches.get(folder.id);
+            const li = document.createElement('li');
+            const row = document.createElement('div');
+            row.className = 'drive-tree-row';
+
+            const expand = button('', () => toggle(lineage));
+            expand.className = 'drive-tree-expand';
+            expand.innerHTML = CHEVRON_SVG;
+            expand.dataset.node = `expand:${folder.id}`;
+            expand.setAttribute('aria-label', `${branch?.open ? 'Collapse' : 'Expand'} ${folder.name}`);
+            expand.setAttribute('aria-expanded', String(!!branch?.open));
+
+            const label = button('', () => navigate(lineage));
+            label.className = 'drive-tree-label';
+            label.dataset.node = `folder:${folder.id}`;
+            if (folder.id === path.at(-1).id) label.setAttribute('aria-current', 'location');
+            label.innerHTML = TREE_FOLDER_SVG;
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'drive-tree-name';
+            nameSpan.textContent = folder.name;
+            label.append(nameSpan);
+
+            row.append(expand, label);
+            li.append(row);
+            if (branch?.open) {
+                const list = document.createElement('ul');
+                for (const child of branch.items) list.append(node([...lineage, child]));
+                li.append(list);
+                if (branch.loading) {
+                    const loading = document.createElement('p');
+                    loading.className = 'drive-tree-more';
+                    loading.textContent = 'Loading…';
+                    li.append(loading);
+                } else if (branch.error || branch.next) {
+                    const more = button(branch.error ? 'Retry' : 'More folders', () => loadBranch(lineage, branch));
+                    more.className = 'drive-tree-more';
+                    more.dataset.node = `more:${folder.id}`;
+                    li.append(more);
+                }
+            }
+            return li;
+        }
+        const list = document.createElement('ul');
+        list.append(node([root]));
+        container.replaceChildren(list);
+        if (focused) Array.from(container.querySelectorAll('button')).find(el => el.dataset.node === focused)?.focus();
+    }
+
+    async function loadBranch(lineage, branch) {
+        if (branch.loading) return;
+        const folder = lineage.at(-1);
+        branch.loading = true;
+        renderTree();
+        try {
+            const page = await loadFolders(folder, branch.next);
+            for (const item of page.items) {
+                if (item.folder && !branch.items.some(existing => existing.id === item.id)) branch.items.push(item);
+            }
+            branch.next = page.next;
+            branch.loaded = true;
+            branch.error = false;
+        } catch {
+            branch.error = true;
+        } finally {
+            branch.loading = false;
+            if (active && branches.get(folder.id) === branch) renderTree();
+        }
+    }
+
+    function toggle(lineage) {
+        const folder = lineage.at(-1);
+        let branch = branches.get(folder.id);
+        if (!branch) {
+            branch = { items: [] };
+            branches.set(folder.id, branch);
+        }
+        branch.open = !branch.open;
+        if (branch.open && !branch.loaded) loadBranch(lineage, branch);
+        else renderTree();
+    }
+
+    function tile(item) {
+        const el = button('', () => {
+            navigate([...path, item]);
+            get('move-contents').focus();
+        });
+        el.className = 'drive-tile drive-tile--folder';
+        el.title = item.name;
+        const preview = document.createElement('span');
+        preview.className = 'drive-tile-preview';
+        preview.setAttribute('aria-hidden', 'true');
+        preview.innerHTML = FINDER_FOLDER_SVG;
+        const name = document.createElement('span');
+        name.className = 'drive-tile-name';
+        name.textContent = item.name;
+        el.append(preview, name);
+        return el;
+    }
+
+    function renderGrid(page) {
+        const grid = get('move-grid');
+        if (!grid) return;
+        const folders = page.items.filter(item => item.folder);
+        grid.replaceChildren(...folders.map(tile));
+        get('move-status-message').textContent = page.loading ? 'Loading folders…' : page.error
+            ? 'Could not load this folder.' : folders.length ? '' : 'No subfolders here. You can create one or move files directly here.';
+        const more = get('move-next');
+        more.hidden = page.loading || (!page.error && !page.next);
+        more.textContent = page.error ? 'Retry' : 'Load more';
+    }
+
+    async function loadGrid(folder, page) {
+        if (page.loading) return;
+        page.loading = true;
+        renderGrid(page);
+        try {
+            const data = await loadFolders(folder, page.next);
+            for (const item of data.items) {
+                if (item.folder && !page.items.some(existing => existing.id === item.id)) page.items.push(item);
+            }
+            page.next = data.next;
+            page.loaded = true;
+            page.error = false;
+        } catch {
+            page.error = true;
+        } finally {
+            page.loading = false;
+            if (active && path.at(-1).id === folder.id && pages.get(folder.id) === page) renderGrid(page);
+        }
+    }
+
+    function navigate(lineage) {
+        path = lineage;
+        const folder = path.at(-1);
+        const trail = get('move-path');
+        trail.replaceChildren();
+        path.forEach((item, index) => {
+            if (index) trail.append(' / ');
+            const part = button(item.name, () => {
+                navigate(path.slice(0, index + 1));
+                trail.lastElementChild?.focus();
+            });
+            if (index === path.length - 1) part.setAttribute('aria-current', 'location');
+            trail.append(part);
+            if (index < path.length - 1) {
+                const branch = branches.get(item.id) || { items: [] };
+                const child = path[index + 1];
+                if (!branch.items.some(existing => existing.id === child.id)) branch.items.push(child);
+                branches.set(item.id, branch);
+                branch.open = true;
+                if (!branch.loaded && !branch.loading) loadBranch(path.slice(0, index + 1), branch);
+            }
+        });
+        updateSummary();
+        const page = pages.get(folder.id) || { items: [] };
+        pages.set(folder.id, page);
+        get('move-contents').scrollTop = 0;
+        renderGrid(page);
+        renderTree();
+        if (!page.loaded && !page.loading) loadGrid(folder, page);
+    }
+
+    function setNewFolderBarOpen(open) {
+        const bar = get('move-new-folder-bar');
+        const input = get('move-new-folder-input');
+        const err = get('move-new-folder-error');
+        if (!bar) return;
+        bar.hidden = !open;
+        if (err) { err.hidden = true; err.textContent = ''; }
+        if (open && input) {
+            input.value = '';
+            input.focus();
+        }
+    }
+
+    async function handleCreateFolder() {
+        if (creating) return;
+        const input = get('move-new-folder-input');
+        const createBtn = get('move-new-folder-create');
+        const err = get('move-new-folder-error');
+        const name = (input?.value || '').trim();
+        if (!name) {
+            if (err) { err.textContent = 'Enter a folder name.'; err.hidden = false; }
+            input?.focus();
+            return;
+        }
+        const parent = path.at(-1);
+        creating = true;
+        if (createBtn) { createBtn.disabled = true; createBtn.textContent = 'Creating…'; }
+        if (err) { err.hidden = true; err.textContent = ''; }
+        try {
+            const data = await drivePicker.post(get('move-folder-fields').dataset.createUrl, {
+                name,
+                parent: parent.key,
+            });
+            if (!data.ok || !data.folder) throw new Error(data.error || 'Could not create folder.');
+            const created = data.folder;
+            const page = pages.get(parent.id) || { items: [], loaded: true };
+            if (!page.items.some(item => item.id === created.id)) page.items.unshift(created);
+            pages.set(parent.id, page);
+            const branch = branches.get(parent.id) || { items: [], open: true, loaded: true };
+            if (!branch.items.some(item => item.id === created.id)) branch.items.unshift(created);
+            branch.open = true;
+            branches.set(parent.id, branch);
+            setNewFolderBarOpen(false);
+            // Jump right into the newly created folder so the user can confirm immediately
+            navigate([...path, created]);
+        } catch (error) {
+            if (err) { err.textContent = error.message || 'Could not create folder.'; err.hidden = false; }
+        } finally {
+            creating = false;
+            if (createBtn) { createBtn.disabled = false; createBtn.textContent = 'Create'; }
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        if (!get('move-folder-fields')) return;
+        get('move-new-folder-btn')?.addEventListener('click', () => {
+            const bar = get('move-new-folder-bar');
+            setNewFolderBarOpen(bar ? bar.hidden : true);
+        });
+        get('move-new-folder-cancel')?.addEventListener('click', () => setNewFolderBarOpen(false));
+        get('move-new-folder-create')?.addEventListener('click', handleCreateFolder);
+        get('move-new-folder-input')?.addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); handleCreateFolder(); }
+            if (e.key === 'Escape') { e.stopPropagation(); setNewFolderBarOpen(false); }
+        });
+        get('move-next')?.addEventListener('click', () => {
+            const folder = path.at(-1);
+            loadGrid(folder, pages.get(folder.id));
+            get('move-contents').focus();
+        });
+        get('finalize-modal')?.addEventListener('close', () => {
+            active = false;
+            setNewFolderBarOpen(false);
+        });
+    });
+
+    return {
+        open() {
+            if (!get('move-folder-fields')) return;
+            active = true;
+            pages = new Map();
+            branches = new Map();
+            setNewFolderBarOpen(false);
+            navigate([root]);
+            toggle([root]);
+        },
+        close() {
+            active = false;
+            setNewFolderBarOpen(false);
+        },
+        getDestination() {
+            const folder = path.at(-1) || root;
+            return { id: folder.id, key: folder.key, name: folder.name };
+        },
+    };
+})();

@@ -49,10 +49,17 @@ def _serialize_media_file(media_file):
     )
     taken = media_file.taken_at.strftime('%b %d, %Y') if media_file.taken_at else 'Unknown date'
     is_demo = media_file.drive_file_id.startswith('demo-')
-    src = media_file.thumbnail_url or '' if is_demo else reverse('drive_file_preview', args=[media_file.id])
+    if is_demo:
+        src = media_file.thumbnail_url or ''
+        thumb_src = src.replace('/800/1000', '/160/200') if '/800/1000' in src else src
+    else:
+        preview_url = reverse('drive_file_preview', args=[media_file.id])
+        src = preview_url
+        thumb_src = f'{preview_url}?size=thumb'
     return {
         'id': media_file.id,
         'src': src,
+        'thumb_src': thumb_src,
         'name': media_file.file_name,
         'size': f'{size_mb:.1f} MB',
         'dim': dim,
@@ -96,7 +103,7 @@ def _session_stats(session, user):
 
 
 def _render_home(request, active_session=None):
-    sessions = list(CullSession.objects.filter(user=request.user).prefetch_related('media_files'))
+    sessions = list(CullSession.objects.filter(user=request.user).annotate(file_count=Count('media_files')))
     if active_session is None and sessions:
         active_session = next((s for s in sessions if s.status == 'active'), sessions[0])
 
@@ -881,11 +888,24 @@ def drive_file_preview(request, media_file_id):
     if not is_real_connection(connection):
         return HttpResponse('Google Drive connection is not active.', status=401)
 
+    size = request.GET.get('size', 'preview')
+    if size not in ('thumb', 'preview', 'full'):
+        size = 'preview'
+
+    def _save_thumbnail_url(fresh_url):
+        MediaFile.objects.filter(pk=media_file.pk).update(thumbnail_url=fresh_url)
+
     try:
-        content, content_type = fetch_drive_file_preview(connection, media_file.drive_file_id)
+        content, content_type = fetch_drive_file_preview(
+            connection,
+            media_file.drive_file_id,
+            thumbnail_url=media_file.thumbnail_url or '',
+            size=size,
+            on_thumbnail_url=_save_thumbnail_url,
+        )
     except DriveAPIError as exc:
         return HttpResponse(str(exc), status=502)
 
     response = HttpResponse(content, content_type=content_type)
-    response['Cache-Control'] = 'private, max-age=300'
+    response['Cache-Control'] = 'private, max-age=3600'
     return response

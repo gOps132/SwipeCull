@@ -195,7 +195,7 @@ def drive_photo_fields(item):
 def drive_photo_page(connection, folder_id, token):
     params = {
         'q': f"'{folder_id}' in parents and trashed = false and mimeType contains 'image/'",
-        'fields': 'nextPageToken,files(id,name,mimeType,size,imageMediaMetadata(width,height,time),createdTime)',
+        'fields': 'nextPageToken,files(id,name,mimeType,size,imageMediaMetadata(width,height,time),createdTime,thumbnailLink)',
         'orderBy': 'createdTime desc,name',
         'pageSize': 16,
         'corpora': 'user',
@@ -261,9 +261,82 @@ def sync_folder_files(connection, session, folder_id, max_files=100):
     return synced_count
 
 
-def fetch_drive_file_preview(connection, drive_file_id):
-    """Download image bytes from Google Drive for authenticated preview."""
+import re
+from urllib.parse import urlparse
+
+
+THUMBNAIL_SIZE_PX = {
+    'thumb': 240,
+    'preview': 1600,
+}
+
+
+def _resize_drive_thumbnail_url(thumbnail_url, target_px):
+    """Rewrite a Google Drive thumbnailLink size suffix safely for trusted Google hosts."""
+    if not thumbnail_url or not thumbnail_url.startswith('https://'):
+        return ''
+    host = (urlparse(thumbnail_url).hostname or '').lower()
+    if not (host.endswith('.googleusercontent.com') or host.endswith('.google.com')):
+        return ''
+    if re.search(r'=[swh]\d+(?:-[swh]\d+)*(?:-[a-z]+)?$', thumbnail_url):
+        return re.sub(r'=[swh]\d+(?:-[swh]\d+)*(?:-[a-z]+)?$', f'=s{target_px}', thumbnail_url)
+    return f'{thumbnail_url}=s{target_px}'
+
+
+def _fetch_thumbnail_bytes(thumbnail_url, target_px, headers):
+    """Fetch a resized Google Drive thumbnail image, trying signed URL directly then with OAuth headers."""
+    resized_url = _resize_drive_thumbnail_url(thumbnail_url, target_px)
+    if not resized_url:
+        return None
+    for req_headers in (None, headers):
+        try:
+            resp = requests.get(resized_url, headers=req_headers, timeout=REQUEST_TIMEOUT)
+            if resp.ok and resp.content:
+                return resp.content, resp.headers.get('Content-Type', 'image/jpeg')
+            if resp.status_code not in (401, 403):
+                break
+        except requests.RequestException:
+            break
+    return None
+
+
+def _lookup_drive_thumbnail_link(drive_file_id, headers):
+    """Fetch a fresh thumbnailLink via a tiny metadata call when missing or expired."""
+    try:
+        resp = requests.get(
+            f'{GOOGLE_DRIVE_FILES_URL}/{drive_file_id}',
+            headers=headers,
+            params={'fields': 'thumbnailLink'},
+            timeout=REQUEST_TIMEOUT,
+        )
+        if resp.ok:
+            data = resp.json()
+            if isinstance(data, dict):
+                return data.get('thumbnailLink') or ''
+    except (requests.RequestException, ValueError):
+        pass
+    return ''
+
+
+def fetch_drive_file_preview(connection, drive_file_id, thumbnail_url='', size='preview', on_thumbnail_url=None):
+    """Download a fast resized thumbnail or full image bytes from Google Drive."""
     headers = _drive_headers(connection)
+
+    target_px = THUMBNAIL_SIZE_PX.get(size)
+    if target_px:
+        if thumbnail_url:
+            thumb = _fetch_thumbnail_bytes(thumbnail_url, target_px, headers)
+            if thumb:
+                return thumb
+        # Self-heal missing or expired thumbnailLink (e.g. older sessions) with a tiny metadata call
+        fresh_link = _lookup_drive_thumbnail_link(drive_file_id, headers)
+        if fresh_link and fresh_link != thumbnail_url:
+            if on_thumbnail_url:
+                on_thumbnail_url(fresh_link)
+            thumb = _fetch_thumbnail_bytes(fresh_link, target_px, headers)
+            if thumb:
+                return thumb
+
     url = f'{GOOGLE_DRIVE_FILES_URL}/{drive_file_id}'
     resp = requests.get(
         url,

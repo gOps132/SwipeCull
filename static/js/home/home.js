@@ -172,6 +172,35 @@ function adjustZoom(delta) {
 }
 
 // ── Load photo ──────────────────────────────────────────────
+const preloadedUrls = new Set();
+
+function getThumbSrc(photo) {
+    if (!photo) return '';
+    if (photo.thumb_src) return photo.thumb_src;
+    const src = photo.src || '';
+    if (src.includes('images.unsplash.com') && src.includes('w=600')) {
+        return src.replace('w=600', 'w=160');
+    }
+    return src;
+}
+
+function preloadPhotoUrl(url) {
+    if (!url || preloadedUrls.has(url) || typeof Image === 'undefined') return;
+    preloadedUrls.add(url);
+    const nextImg = new Image();
+    nextImg.decoding = 'async';
+    nextImg.src = url;
+}
+
+let activePhotoToken = 0;
+
+function setPhotoLoading(loading) {
+    const photoStage = document.getElementById('photo-stage');
+    if (photoStage && photoStage.classList) {
+        photoStage.classList.toggle('is-loading', loading);
+    }
+}
+
 function loadPhoto(idx) {
     if (!img) return;
     if (card) card.hidden = idx >= PHOTOS.length && importState !== 'closed';
@@ -181,6 +210,7 @@ function loadPhoto(idx) {
     }
     if (importUrl) refreshImportControls();
     if (idx >= PHOTOS.length) {
+        setPhotoLoading(false);
         if (importState === 'closed' && !pendingRequest && !isAnimating) showDoneState();
         return;
     }
@@ -188,16 +218,33 @@ function loadPhoto(idx) {
     updateZoomUI();
     const p = PHOTOS[idx];
     const imgBg = document.getElementById('triage-img-bg');
+    const token = ++activePhotoToken;
+
+    if (typeof img.addEventListener === 'function') {
+        const finishLoad = () => {
+            if (token === activePhotoToken) setPhotoLoading(false);
+        };
+        if (img.src === p.src && img.complete && img.naturalWidth > 0) {
+            setPhotoLoading(false);
+        } else {
+            setPhotoLoading(true);
+            img.onload = finishLoad;
+            img.onerror = finishLoad;
+        }
+    }
+
     img.src = p.src;
-    if (imgBg) imgBg.src = p.src;
+    if (imgBg) imgBg.src = getThumbSrc(p);
+    if (img.complete && img.naturalWidth > 0) setPhotoLoading(false);
+
     imgName.textContent = p.name;
     imgMeta.textContent = `${p.size} · ${p.dim}`;
     imgDate.textContent = p.date;
 
-    // Preload the next image so swiping feels instant.
-    if (PHOTOS[idx + 1] && PHOTOS[idx + 1].src) {
-        const nextImg = new Image();
-        nextImg.src = PHOTOS[idx + 1].src;
+    // Preload the next 2 photos so rapid swiping feels instant.
+    for (let offset = 1; offset <= 2; offset++) {
+        const upcoming = PHOTOS[idx + offset];
+        if (upcoming && upcoming.src) preloadPhotoUrl(upcoming.src);
     }
 }
 
@@ -438,62 +485,138 @@ function escapeMarkup(value) {
         .replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-// ── Live Thumbnail Filmstrip ─────────────────────────────────
+// ── Live Thumbnail Filmstrip (DOM reuse + sliding window) ────
+const FILMSTRIP_WINDOW = 24;
+const filmstripUndecidedNodes = new Map();
+const filmstripDoneNodes = new Map();
+let lastFilmstripSignature = '';
+
+function photoCacheKey(photo, fallbackIdx = 0) {
+    if (!photo) return `empty-${fallbackIdx}`;
+    return photo.id != null ? `id:${photo.id}` : `src:${photo.src || photo.name || fallbackIdx}`;
+}
+
+function bindThumbLoader(container) {
+    const thumbImg = container && typeof container.querySelector === 'function' ? container.querySelector('img') : null;
+    if (!thumbImg || !container.classList) return;
+    if (thumbImg.complete && thumbImg.naturalWidth > 0) {
+        container.classList.remove('is-loading');
+        return;
+    }
+    container.classList.add('is-loading');
+    const clear = () => container.classList.remove('is-loading');
+    thumbImg.addEventListener('load', clear, { once: true });
+    thumbImg.addEventListener('error', clear, { once: true });
+}
+
+function getOrCreateDoneNode(photo, action) {
+    const key = `${photoCacheKey(photo)}:${action}`;
+    let div = filmstripDoneNodes.get(key);
+    if (!div) {
+        div = document.createElement('div');
+        div.className = 'filmstrip-item filmstrip-item--done';
+        div.title = `${photo.name || 'Photo'} (${action === 'trash' ? 'Trashed' : 'Kept'})`;
+        const badge = `<span class="filmstrip-badge filmstrip-badge--${action === 'trash' ? 'trash' : 'keep'}" aria-label="${action === 'trash' ? 'Trashed' : 'Kept'}">${action === 'trash' ? '✗' : '✓'}</span>`;
+        div.innerHTML = `<img src="${escapeMarkup(getThumbSrc(photo))}" alt="" loading="lazy" decoding="async">${badge}`;
+        bindThumbLoader(div);
+        filmstripDoneNodes.set(key, div);
+    }
+    return div;
+}
+
+function getOrCreateUndecidedNode(photo, idx) {
+    const key = photoCacheKey(photo, idx);
+    let btn = filmstripUndecidedNodes.get(key);
+    const isNew = !btn;
+    if (isNew) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.innerHTML = `<img src="${escapeMarkup(getThumbSrc(photo))}" alt="" loading="lazy" decoding="async"><span class="filmstrip-badge filmstrip-badge--skipped" aria-hidden="true" hidden>•</span>`;
+        btn.addEventListener('click', () => jumpToPhoto(Number(btn.dataset.photoIndex)));
+        filmstripUndecidedNodes.set(key, btn);
+    }
+    const stillLoading = !isNew && btn.classList && btn.classList.contains('is-loading');
+    btn.dataset.photoIndex = String(idx);
+    const isCurrent = idx === currentIndex;
+    const isSkipped = idx < currentIndex;
+    const state = isCurrent ? 'active' : (isSkipped ? 'skipped' : 'upcoming');
+    btn.className = `filmstrip-item filmstrip-item--interactive filmstrip-item--${state}${stillLoading ? ' is-loading' : ''}`;
+    if (isNew) bindThumbLoader(btn);
+    btn.title = isSkipped ? `Return to skipped: ${photo.name || 'Photo'}` : (photo.name || 'Photo');
+    btn.setAttribute('aria-label', isCurrent ? `Current photo: ${photo.name || 'Photo'}` : `Jump to ${photo.name || 'Photo'}`);
+    if (isCurrent) btn.setAttribute('aria-current', 'true');
+    else btn.removeAttribute('aria-current');
+    const skippedBadge = btn.lastElementChild;
+    if (skippedBadge) skippedBadge.hidden = !isSkipped;
+    return btn;
+}
+
+function createFilmstripOverflowPill(label, targetIndex, ariaLabel) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'filmstrip-overflow-pill';
+    btn.textContent = label;
+    btn.setAttribute('aria-label', ariaLabel);
+    btn.addEventListener('click', () => jumpToPhoto(targetIndex));
+    return btn;
+}
+
 function updateFilmstrip() {
     const track = document.getElementById('filmstrip-track');
     const bar = document.getElementById('filmstrip-bar');
     if (!track || !bar) return;
 
-    const pastItems = history.slice(-4).map(({ photo, action }) => ({
-        photo,
-        state: 'done',
-        action,
-    }));
+    const pastItems = history.slice(-4);
+    const sig = `${currentIndex}|${PHOTOS.length}|${history.length}|${pastItems.map(h => photoCacheKey(h.photo) + h.action).join(',')}|${PHOTOS[currentIndex] ? photoCacheKey(PHOTOS[currentIndex]) : ''}`;
+    if (sig === lastFilmstripSignature) return;
+    lastFilmstripSignature = sig;
 
     if (!pastItems.length && !PHOTOS.length) {
         bar.hidden = true;
         return;
     }
     bar.hidden = false;
-    track.innerHTML = '';
 
-    // Decided photos (recent visual history)
+    const desiredNodes = [];
     pastItems.forEach(({ photo, action }) => {
-        const div = document.createElement('div');
-        div.className = 'filmstrip-item filmstrip-item--done';
-        div.title = `${photo.name || 'Photo'} (${action === 'trash' ? 'Trashed' : 'Kept'})`;
-        const badge = `<span class="filmstrip-badge filmstrip-badge--${action === 'trash' ? 'trash' : 'keep'}" aria-label="${action === 'trash' ? 'Trashed' : 'Kept'}">${action === 'trash' ? '✗' : '✓'}</span>`;
-        div.innerHTML = `<img src="${escapeMarkup(photo.src || '')}" alt="" loading="lazy">${badge}`;
-        track.appendChild(div);
+        desiredNodes.push(getOrCreateDoneNode(photo, action));
     });
 
     if (pastItems.length && PHOTOS.length) {
         const divider = document.createElement('span');
         divider.className = 'filmstrip-divider';
         divider.setAttribute('aria-hidden', 'true');
-        track.appendChild(divider);
+        desiredNodes.push(divider);
     }
 
-    // Undecided photos (clickable to jump/skip)
+    const totalUndecided = PHOTOS.length;
+    const windowStart = totalUndecided > FILMSTRIP_WINDOW
+        ? Math.max(0, Math.min(currentIndex - Math.floor(FILMSTRIP_WINDOW / 2), totalUndecided - FILMSTRIP_WINDOW))
+        : 0;
+    const windowEnd = Math.min(totalUndecided, windowStart + FILMSTRIP_WINDOW);
+
+    if (windowStart > 0) {
+        desiredNodes.push(createFilmstripOverflowPill(`← ${windowStart}`, windowStart - 1, `Jump to ${windowStart} earlier photos`));
+    }
+
     let activeEl = null;
-    PHOTOS.forEach((photo, idx) => {
-        const isCurrent = idx === currentIndex;
-        const isSkipped = idx < currentIndex;
-        const state = isCurrent ? 'active' : (isSkipped ? 'skipped' : 'upcoming');
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `filmstrip-item filmstrip-item--interactive filmstrip-item--${state}`;
-        btn.title = isSkipped ? `Return to skipped: ${photo.name || 'Photo'}` : (photo.name || 'Photo');
-        btn.setAttribute('aria-label', isCurrent ? `Current photo: ${photo.name || 'Photo'}` : `Jump to ${photo.name || 'Photo'}`);
-        if (isCurrent) btn.setAttribute('aria-current', 'true');
-        const skippedBadge = isSkipped
-            ? '<span class="filmstrip-badge filmstrip-badge--skipped" aria-hidden="true">•</span>'
-            : '';
-        btn.innerHTML = `<img src="${escapeMarkup(photo.src || '')}" alt="" loading="lazy">${skippedBadge}`;
-        btn.addEventListener('click', () => jumpToPhoto(idx));
-        if (isCurrent) activeEl = btn;
-        track.appendChild(btn);
-    });
+    for (let idx = windowStart; idx < windowEnd; idx++) {
+        const btn = getOrCreateUndecidedNode(PHOTOS[idx], idx);
+        if (idx === currentIndex) activeEl = btn;
+        desiredNodes.push(btn);
+    }
+
+    if (windowEnd < totalUndecided) {
+        const moreCount = totalUndecided - windowEnd;
+        desiredNodes.push(createFilmstripOverflowPill(`+${moreCount} →`, windowEnd, `Jump to ${moreCount} more photos`));
+    }
+
+    if (typeof track.replaceChildren === 'function') {
+        track.replaceChildren(...desiredNodes);
+    } else {
+        track.innerHTML = '';
+        desiredNodes.forEach(node => track.appendChild(node));
+    }
 
     if (activeEl && typeof activeEl.scrollIntoView === 'function') {
         activeEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
@@ -830,23 +953,16 @@ document.addEventListener('keydown', e => {
     if ((e.key === 'z' || e.key === 'Z') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); handleUndo(); }
 });
 
-// ── Drag-to-swipe on card ────────────────────────────────────
+// ── Drag-to-swipe on card (rAF-batched, zero layout reflows) ─
 function initDragEvents() {
-    let startX = 0, dragging = false;
+    let startX = 0, dragging = false, pendingDx = 0, rafId = 0;
     const stage = document.getElementById('triage-stage');
     const wrapper = document.getElementById('card-wrapper');
 
-    if (stage) {
-        stage.addEventListener('pointermove', e => {
-            const rect = stage.getBoundingClientRect();
-            const x = ((e.clientX - rect.left) / rect.width) * 100;
-            const y = ((e.clientY - rect.top) / rect.height) * 100;
-            stage.style.setProperty('--glow-x', `${x.toFixed(1)}%`);
-            stage.style.setProperty('--glow-y', `${y.toFixed(1)}%`);
-        });
-    }
-
-    function updateDragFeedback(dx) {
+    function applyDragFeedback() {
+        rafId = 0;
+        if (!dragging) return;
+        const dx = pendingDx;
         const progress = Math.min(Math.abs(dx) / 110, 1);
         const lift = -Math.min(Math.abs(dx) * 0.06, 10);
         card.style.transform = `translate3d(${dx * 0.42}px, ${lift}px, 0) rotate(${dx * 0.032}deg)`;
@@ -871,7 +987,13 @@ function initDragEvents() {
         }
     }
 
+    function updateDragFeedback(dx) {
+        pendingDx = dx;
+        if (!rafId) rafId = requestAnimationFrame(applyDragFeedback);
+    }
+
     function clearDragFeedback() {
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
         card.style.transform = '';
         if (hintTrash) hintTrash.style.opacity = '0';
         if (hintKeep) hintKeep.style.opacity = '0';

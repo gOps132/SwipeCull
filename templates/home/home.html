@@ -121,7 +121,7 @@
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
                                         </svg>
                                         {% endif %}
-                                        <span class="nudge-num text-[10px] {% if active_session and s.id == active_session.id %}bg-slate-200 text-slate-700 font-bold rounded-full{% else %}text-slate-400{% endif %} px-1.5 py-0.5">{{ s.media_files.count }}</span>
+                                        <span class="nudge-num text-[10px] {% if active_session and s.id == active_session.id %}bg-slate-200 text-slate-700 font-bold rounded-full{% else %}text-slate-400{% endif %} px-1.5 py-0.5">{{ s.file_count|default:s.media_files.count }}</span>
                                     </span>
                                 </a>
                                 {% endfor %}
@@ -206,11 +206,17 @@
                 class="w-full h-full bg-white overflow-hidden flex flex-col relative">
 
                 <!-- Photo container -->
-                <div class="relative flex-1 min-h-0 bg-slate-900 overflow-hidden group flex items-center justify-center">
-                    <img id="triage-img-bg" src="" alt="" aria-hidden="true"
+                <div id="photo-stage" class="photo-stage is-loading relative flex-1 min-h-0 bg-slate-900 overflow-hidden group flex items-center justify-center">
+                    <div class="photo-skeleton" aria-hidden="true">
+                        <span class="photo-skeleton-pill">
+                            <span class="photo-skeleton-dot"></span>
+                            Loading photo…
+                        </span>
+                    </div>
+                    <img id="triage-img-bg" src="" alt="" aria-hidden="true" decoding="async"
                         class="triage-img-bg pointer-events-none select-none">
-                    <img id="triage-img" src="" alt="Photo to triage"
-                        class="relative z-10 w-full h-full object-contain pointer-events-none transition-transform duration-200">
+                    <img id="triage-img" src="" alt="Photo to triage" decoding="async"
+                        class="triage-img-fg relative z-10 w-full h-full object-contain pointer-events-none">
 
                     <!-- Hint overlay: Trash (shown on left drag) -->
                     <div id="hint-trash" class="absolute inset-0 z-20 bg-[#FE6770]/25 flex items-center justify-center">

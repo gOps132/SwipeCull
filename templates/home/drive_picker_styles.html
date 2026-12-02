@@ -1,5 +1,6 @@
 <style>
-#new-session-modal {
+#new-session-modal,
+#finalize-modal {
     width: min(94vw, 27rem);
     max-width: none;
     max-height: 92dvh;
@@ -12,14 +13,16 @@
     overflow: hidden;
 }
 
-html.dark #new-session-modal {
+html.dark #new-session-modal,
+html.dark #finalize-modal {
     background: #141414;
     color: #f2f2ef;
     border-color: rgba(255, 255, 255, 0.11);
     box-shadow: 0 32px 80px -12px rgba(0, 0, 0, 0.8);
 }
 
-#new-session-modal::backdrop {
+#new-session-modal::backdrop,
+#finalize-modal::backdrop {
     background: rgba(10, 10, 10, 0.56);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
@@ -29,8 +32,13 @@ html.dark #new-session-modal {
     width: min(94vw, 62rem);
 }
 
+#finalize-modal.move-open {
+    width: min(94vw, 56rem);
+}
+
 /* ── Breadcrumb path ── */
-#drive-path {
+#drive-path,
+#move-path {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -40,7 +48,8 @@ html.dark #new-session-modal {
     color: var(--nudge-ink-muted, #767570);
 }
 
-#drive-path button {
+#drive-path button,
+#move-path button {
     padding: 0.25rem 0.6rem;
     border-radius: 9999px;
     font-size: 0.8rem;
@@ -49,12 +58,14 @@ html.dark #new-session-modal {
     transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-#drive-path button:hover {
+#drive-path button:hover,
+#move-path button:hover {
     background: var(--nudge-surface-muted, #eeece6);
     color: var(--nudge-ink, #0e0e0e);
 }
 
-#drive-path button[aria-current="location"] {
+#drive-path button[aria-current="location"],
+#move-path button[aria-current="location"] {
     color: var(--nudge-ink, #0e0e0e);
     background: var(--nudge-surface-muted, #eeece6);
 }
@@ -75,24 +86,29 @@ html.dark .drive-browser {
 }
 
 #drive-tree,
-#drive-contents {
-    height: min(48dvh, 29rem);
+#drive-contents,
+#move-tree,
+#move-contents {
+    height: min(46dvh, 26rem);
     overflow: auto;
     padding: 0.75rem;
 }
 
 /* ── Minimal Left Folder Tree (pill active row + outline folder icon) ── */
-#drive-tree {
+#drive-tree,
+#move-tree {
     border-right: 1px solid var(--nudge-border, rgba(14, 14, 14, 0.09));
     background: rgba(255, 255, 255, 0.55);
 }
 
-html.dark #drive-tree {
+html.dark #drive-tree,
+html.dark #move-tree {
     border-right-color: rgba(255, 255, 255, 0.08);
     background: #121212;
 }
 
-#drive-tree ul {
+#drive-tree ul,
+#move-tree ul {
     list-style: none;
     margin: 0;
     padding: 0;
@@ -101,7 +117,8 @@ html.dark #drive-tree {
     gap: 2px;
 }
 
-#drive-tree ul ul {
+#drive-tree ul ul,
+#move-tree ul ul {
     padding-left: 1rem;
     margin-top: 2px;
 }
@@ -213,11 +230,13 @@ html.dark .drive-tree-label[aria-current="location"] {
 }
 
 /* ── Minimal Finder-Style Grid ── */
-#drive-contents {
+#drive-contents,
+#move-contents {
     padding: 1rem;
 }
 
-#drive-grid {
+#drive-grid,
+#move-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(6.75rem, 1fr));
     gap: 0.85rem 0.65rem;
@@ -323,14 +342,16 @@ html.dark .drive-tile--photo .drive-tile-preview {
     word-break: break-word;
 }
 
-#drive-status-message {
+#drive-status-message,
+#move-status-message {
     font-size: 0.8rem;
     color: var(--nudge-ink-muted, #767570);
     padding-top: 0.5rem;
     text-align: center;
 }
 
-#drive-next {
+#drive-next,
+#move-next {
     display: block;
     margin: 0.75rem auto 0;
     padding: 0.45rem 1rem;
@@ -342,12 +363,14 @@ html.dark .drive-tile--photo .drive-tile-preview {
     background: var(--nudge-surface, #ffffff);
 }
 
-#drive-next:hover {
+#drive-next:hover,
+#move-next:hover {
     background: var(--nudge-surface-muted, #eeece6);
 }
 
 @media (max-width: 639px) {
-    #new-session-modal.drive-open {
+    #new-session-modal.drive-open,
+    #finalize-modal.move-open {
         width: 100vw;
         height: 100dvh;
         max-height: 100dvh;
@@ -362,14 +385,17 @@ html.dark .drive-tile--photo .drive-tile-preview {
         align-items: center;
         gap: 0.35rem;
     }
-    #drive-tree {
+    #drive-tree,
+    #move-tree {
         display: none;
         border: 0;
     }
-    .drive-browser.folders-open #drive-tree {
+    .drive-browser.folders-open #drive-tree,
+    .drive-browser.folders-open #move-tree {
         display: block;
     }
-    .drive-browser.folders-open #drive-contents {
+    .drive-browser.folders-open #drive-contents,
+    .drive-browser.folders-open #move-contents {
         display: none;
     }
 }
@@ -381,7 +407,8 @@ html.dark .drive-tile--photo .drive-tile-preview {
     opacity: 0.5;
 }
 
-#new-session-modal [hidden] {
+#new-session-modal [hidden],
+#finalize-modal [hidden] {
     display: none !important;
 }
 

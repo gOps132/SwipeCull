@@ -835,3 +835,80 @@ class GoogleDriveIntegrationTests(TestCase):
         conn.refresh_from_db()
         self.assertFalse(conn.is_active)
         self.assertEqual(conn.access_token, '')
+
+    def test_create_drive_folder_and_finalize_move_to_folder(self):
+        conn = DriveConnection.objects.create(
+            user=self.user,
+            provider='google_drive',
+            access_token='valid-token',
+            refresh_token='refresh-token',
+            token_expiry=timezone.now() + timedelta(hours=1),
+            is_active=True,
+        )
+        session = CullSession.objects.create(
+            user=self.user,
+            drive_connection=conn,
+            folder_id='src-folder',
+            folder_name='Trip 2026',
+        )
+        mf = MediaFile.objects.create(
+            session=session,
+            drive_file_id='gd-file-move-1',
+            file_name='blurry.jpg',
+            file_size_mb='4.50',
+        )
+        SwipeDecision.objects.create(
+            media_file=mf, session=session, user=self.user, decision='trash'
+        )
+
+        # Reject empty folder name
+        bad_name = self.client.post(reverse('google_drive_create_folder'), {'name': '   ', 'parent': ''})
+        self.assertEqual(bad_name.status_code, 400)
+
+        # Create a new folder inside My Drive
+        mock_create = MagicMock(
+            ok=True, status_code=200,
+            json=lambda: {'id': 'new-folder-123', 'name': 'Rejects'},
+        )
+        with patch('apps.home.drive_service.requests.post', return_value=mock_create) as post_mock:
+            create_resp = self.client.post(
+                reverse('google_drive_create_folder'),
+                {'name': 'Rejects', 'parent': ''},
+            )
+        self.assertEqual(create_resp.status_code, 200)
+        folder = create_resp.json()['folder']
+        self.assertEqual(folder['id'], 'new-folder-123')
+        self.assertEqual(folder['name'], 'Rejects')
+        self.assertEqual(post_mock.call_args.kwargs['json']['parents'], ['root'])
+
+        # Reject tampered destination key on finalize move
+        tampered = self.client.post(
+            reverse('finalize_session', args=[session.id]),
+            data=json.dumps({'action': 'move', 'destination_folder_key': 'bad-sig'}),
+            content_type='application/json',
+        )
+        self.assertEqual(tampered.status_code, 400)
+
+        # Move marked-red file into the newly created folder
+        mock_parents = MagicMock(ok=True, status_code=200, json=lambda: {'parents': ['src-folder']})
+        mock_move = MagicMock(ok=True, status_code=200, json=lambda: {'id': 'gd-file-move-1', 'parents': ['new-folder-123']})
+        with patch('apps.home.drive_service.requests.get', return_value=mock_parents), \
+             patch('apps.home.drive_service.requests.patch', return_value=mock_move) as patch_mock:
+            fin_resp = self.client.post(
+                reverse('finalize_session', args=[session.id]),
+                data=json.dumps({
+                    'action': 'move',
+                    'destination_folder_key': folder['key'],
+                    'destination_folder_name': 'Rejects',
+                }),
+                content_type='application/json',
+            )
+        self.assertEqual(fin_resp.status_code, 200)
+        data = fin_resp.json()
+        self.assertEqual(data['action'], 'move')
+        self.assertEqual(data['destination_name'], 'Rejects')
+        self.assertEqual(data['deleted_count'], 1)
+        self.assertEqual(data['drive_errors'], [])
+        self.assertEqual(patch_mock.call_args.kwargs['params']['addParents'], 'new-folder-123')
+        self.assertEqual(patch_mock.call_args.kwargs['params']['removeParents'], 'src-folder')
+        self.assertFalse(MediaFile.objects.filter(pk=mf.id).exists())

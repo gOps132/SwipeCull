@@ -617,12 +617,63 @@ function showDoneState() {
 }
 
 // ── Finalize modal ───────────────────────────────────────────
+let finalizeMode = 'trash';
+
+function updateFinalizeButtonLabel() {
+    const confirmBtn = document.getElementById('finalize-confirm-btn');
+    const helpEl = document.getElementById('finalize-mode-help');
+    if (!confirmBtn) return;
+    if (finalizeMode === 'move' && typeof moveFolderPicker !== 'undefined') {
+        const dest = moveFolderPicker.getDestination();
+        confirmBtn.textContent = `Move to "${dest.name}"`;
+        confirmBtn.className = 'nudge-pill flex-1 min-h-11 bg-[#09B56A] hover:bg-[#07C773] px-4 text-xs font-extrabold text-[#0E0E0E]';
+        if (helpEl) helpEl.textContent = `Drive files will be moved into "${dest.name}" instead of Trash.`;
+    } else {
+        confirmBtn.textContent = 'Apply trash changes';
+        confirmBtn.className = 'nudge-pill flex-1 min-h-11 bg-[#FE6770] hover:bg-[#FF7981] px-4 text-xs font-extrabold text-[#0E0E0E]';
+        if (helpEl) helpEl.textContent = 'Drive files move to Google Drive Trash. Demo files are removed from the session only.';
+    }
+}
+
+function setFinalizeMode(mode) {
+    finalizeMode = mode === 'move' ? 'move' : 'trash';
+    const modal = document.getElementById('finalize-modal');
+    const moveFields = document.getElementById('move-folder-fields');
+    const tabTrash = document.getElementById('tab-finalize-trash');
+    const tabMove = document.getElementById('tab-finalize-move');
+    const isMove = finalizeMode === 'move' && Boolean(moveFields);
+
+    if (modal) modal.classList.toggle('move-open', isMove);
+    if (moveFields) moveFields.hidden = !isMove;
+    if (tabTrash) {
+        tabTrash.setAttribute('aria-selected', String(!isMove));
+        tabTrash.className = !isMove
+            ? 'nudge-pill flex-1 py-2 text-xs font-bold bg-slate-900 text-white'
+            : 'nudge-pill flex-1 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/60';
+    }
+    if (tabMove) {
+        tabMove.setAttribute('aria-selected', String(isMove));
+        tabMove.className = isMove
+            ? 'nudge-pill flex-1 py-2 text-xs font-bold bg-slate-900 text-white'
+            : 'nudge-pill flex-1 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/60';
+    }
+    if (isMove && typeof moveFolderPicker !== 'undefined') {
+        moveFolderPicker.open();
+    } else if (typeof moveFolderPicker !== 'undefined') {
+        moveFolderPicker.close();
+    }
+    updateFinalizeButtonLabel();
+}
+
 function handleFinalize() {
     if (importState !== 'closed' || pendingRequest || isAnimating || !trashedCount) return;
+    setFinalizeMode('trash');
     document.getElementById('finalize-modal').showModal();
 }
 function closeModal() {
     const dialog = document.getElementById('finalize-modal');
+    if (dialog?.classList?.remove) dialog.classList.remove('move-open');
+    if (typeof moveFolderPicker !== 'undefined') moveFolderPicker.close();
     if (dialog?.open) dialog.close();
 }
 
@@ -686,14 +737,27 @@ function showToast(message) {
 
 async function confirmFinalize() {
     if (importState !== 'closed' || pendingRequest || isAnimating) return;
+    const isMove = finalizeMode === 'move' && typeof moveFolderPicker !== 'undefined';
+    const dest = isMove ? moveFolderPicker.getDestination() : null;
     closeModal();
 
     if (finalizeUrl) {
         pendingRequest = true;
         try {
+            const body = isMove
+                ? JSON.stringify({
+                    action: 'move',
+                    destination_folder_key: dest.key,
+                    destination_folder_name: dest.name,
+                })
+                : JSON.stringify({ action: 'trash' });
             const resp = await fetch(finalizeUrl, {
                 method: 'POST',
-                headers: { 'X-CSRFToken': getCsrfToken() },
+                headers: {
+                    'X-CSRFToken': getCsrfToken(),
+                    'Content-Type': 'application/json',
+                },
+                body,
             });
             if (!resp.ok) return;
             const res = await resp.json();
@@ -708,9 +772,11 @@ async function confirmFinalize() {
             if (btnUndo) btnUndo.disabled = history.length === 0;
             updateUI();
             if (res.remaining === 0) showDoneState();
-            const targetLabel = res.drive_synced ? 'moved to Google Drive Trash' : 'removed';
+            const targetLabel = res.action === 'move'
+                ? `moved to "${res.destination_name || 'My Drive'}"`
+                : (res.drive_synced ? 'moved to Google Drive Trash' : 'removed');
             if (res.drive_errors && res.drive_errors.length > 0) {
-                showToast(`Cleaned ${res.deleted_count} file(s), but ${res.drive_errors.length} Drive error(s) occurred.`);
+                showToast(`Processed ${res.deleted_count} file(s), but ${res.drive_errors.length} Drive error(s) occurred.`);
             } else {
                 showToast(`Cleanup complete: ${res.deleted_count} file${res.deleted_count !== 1 ? 's' : ''} ${targetLabel}.`);
             }

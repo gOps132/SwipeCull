@@ -365,3 +365,64 @@ def trash_drive_file(connection, drive_file_id):
     if not resp.ok:
         raise DriveAPIError(f'Failed to trash Drive file {drive_file_id} ({resp.status_code}): {resp.text}')
     return True
+
+
+def create_drive_folder(connection, name, parent_id='root'):
+    """Create a new Google Drive folder inside parent_id and return its id and name."""
+    clean_name = (name or '').strip()[:255]
+    if not clean_name:
+        raise DriveAPIError('Folder name cannot be empty.')
+    try:
+        resp = requests.post(
+            GOOGLE_DRIVE_FILES_URL,
+            headers=_drive_headers(connection),
+            params={'fields': 'id,name'},
+            json={
+                'name': clean_name,
+                'mimeType': FOLDER_MIME,
+                'parents': [parent_id or 'root'],
+            },
+            timeout=REQUEST_TIMEOUT,
+        )
+    except requests.RequestException as exc:
+        raise DriveAPIError('Could not create folder in Google Drive. Please retry.') from exc
+    if not resp.ok:
+        raise DriveAPIError(f'Failed to create Drive folder ({resp.status_code}): {resp.text}')
+    data = resp.json()
+    return {'id': data['id'], 'name': data.get('name', clean_name)}
+
+
+def move_drive_file(connection, drive_file_id, destination_folder_id):
+    """Move a Google Drive file into destination_folder_id, removing its previous parents."""
+    headers = _drive_headers(connection)
+    url = f'{GOOGLE_DRIVE_FILES_URL}/{drive_file_id}'
+    try:
+        meta_resp = requests.get(
+            url,
+            headers=headers,
+            params={'fields': 'parents'},
+            timeout=REQUEST_TIMEOUT,
+        )
+    except requests.RequestException as exc:
+        raise DriveAPIError('Could not read file location in Google Drive. Please retry.') from exc
+    if not meta_resp.ok:
+        raise DriveAPIError(f'Failed to inspect Drive file {drive_file_id} ({meta_resp.status_code}): {meta_resp.text}')
+
+    current_parents = meta_resp.json().get('parents') or []
+    remove_parents = ','.join(p for p in current_parents if p != destination_folder_id)
+    params = {'addParents': destination_folder_id, 'fields': 'id,parents'}
+    if remove_parents:
+        params['removeParents'] = remove_parents
+
+    try:
+        resp = requests.patch(
+            url,
+            headers=headers,
+            params=params,
+            timeout=REQUEST_TIMEOUT,
+        )
+    except requests.RequestException as exc:
+        raise DriveAPIError('Could not move file in Google Drive. Please retry.') from exc
+    if not resp.ok:
+        raise DriveAPIError(f'Failed to move Drive file {drive_file_id} ({resp.status_code}): {resp.text}')
+    return True

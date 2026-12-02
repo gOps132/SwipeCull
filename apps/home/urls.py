@@ -20,5 +20,6 @@ urlpatterns = [
     path('drive/import/<int:import_id>/', views.drive_import_step, name='drive_import_step'),
     path('drive/contents/', views.google_drive_contents, name='google_drive_contents'),
     path('drive/folders/', views.google_drive_folders, name='google_drive_folders'),
+    path('drive/folders/create/', views.google_drive_create_folder, name='google_drive_create_folder'),
     path('drive/file/<int:media_file_id>/preview/', views.drive_file_preview, name='drive_file_preview'),
 ]

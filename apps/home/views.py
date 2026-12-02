@@ -22,6 +22,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .drive_service import (
     DriveAPIError,
     build_auth_url,
+    create_drive_folder,
     exchange_code_for_tokens,
     fetch_drive_file_preview,
     is_google_oauth_configured,
@@ -29,6 +30,7 @@ from .drive_service import (
     list_drive_folders,
     list_drive_children,
     FOLDER_MIME,
+    move_drive_file,
     valid_drive_id,
     drive_photo_page,
     sync_folder_files,
@@ -332,6 +334,35 @@ def finalize_session(request, session_id):
     session = get_object_or_404(CullSession, pk=session_id, user=request.user)
     if _discovery_open(session):
         return JsonResponse({'ok': False, 'error': 'Stop loading or wait for discovery to finish.'}, status=409)
+
+    payload = {}
+    if request.body and (request.content_type or '').startswith('application/json'):
+        try:
+            payload = json.loads(request.body.decode('utf-8')) or {}
+        except (ValueError, TypeError):
+            return JsonResponse({'ok': False, 'error': 'Invalid request payload.'}, status=400)
+    else:
+        payload = request.POST
+
+    action = (payload.get('action') or 'trash').strip().lower()
+    if action not in ('trash', 'move'):
+        return JsonResponse({'ok': False, 'error': 'Invalid cleanup action.'}, status=400)
+
+    destination_folder_id = None
+    destination_name = (payload.get('destination_folder_name') or 'My Drive').strip()[:255] or 'My Drive'
+    use_drive = is_real_connection(session.drive_connection)
+
+    if action == 'move':
+        if not use_drive:
+            return JsonResponse({'ok': False, 'error': 'Connect Google Drive to move files to a folder.'}, status=400)
+        try:
+            destination_folder_id = _picker_folder(
+                session.drive_connection,
+                payload.get('destination_folder_key', ''),
+            )
+        except signing.BadSignature:
+            return JsonResponse({'ok': False, 'error': 'Choose a valid destination folder from My Drive.'}, status=400)
+
     trashed_decisions = SwipeDecision.objects.filter(
         session=session,
         user=request.user,
@@ -339,7 +370,6 @@ def finalize_session(request, session_id):
     ).select_related('media_file')
 
     trashed_files = [d.media_file for d in trashed_decisions]
-    use_drive = is_real_connection(session.drive_connection)
     trashed_to_delete = []
     drive_errors = []
 
@@ -349,7 +379,10 @@ def finalize_session(request, session_id):
                 drive_errors.append(f'{mf.file_name}: Reconnect Google Drive to retry cleanup.')
                 continue
             try:
-                trash_drive_file(session.drive_connection, mf.drive_file_id)
+                if action == 'move':
+                    move_drive_file(session.drive_connection, mf.drive_file_id, destination_folder_id)
+                else:
+                    trash_drive_file(session.drive_connection, mf.drive_file_id)
             except DriveAPIError as exc:
                 drive_errors.append(f'{mf.file_name}: {exc}')
                 continue
@@ -375,6 +408,8 @@ def finalize_session(request, session_id):
 
     return JsonResponse({
         'ok': True,
+        'action': action,
+        'destination_name': destination_name if action == 'move' else None,
         'deleted_count': len(deleted_file_ids),
         'deleted_file_ids': deleted_file_ids,
         'freed_mb': freed_mb,
@@ -799,6 +834,47 @@ def google_drive_folders(request):
         return JsonResponse({'ok': False, 'error': str(exc)}, status=502)
 
     return JsonResponse({'ok': True, 'folders': folders})
+
+
+@login_required
+@require_POST
+def google_drive_create_folder(request):
+    """Create a new Google Drive folder inside the selected parent folder."""
+    connection = DriveConnection.objects.filter(
+        user=request.user,
+        provider='google_drive',
+        is_active=True,
+    ).first()
+    if not is_real_connection(connection):
+        return JsonResponse({'ok': False, 'error': 'Google Drive is not connected.'}, status=400)
+
+    name = (request.POST.get('name') or '').strip()
+    if not name:
+        return JsonResponse({'ok': False, 'error': 'Enter a folder name.'}, status=400)
+
+    salt = _picker_salt(connection)
+    try:
+        parent_id = _picker_folder(connection, request.POST.get('parent', ''))
+    except signing.BadSignature:
+        return JsonResponse({'ok': False, 'error': 'Choose a valid parent folder from My Drive.'}, status=400)
+
+    try:
+        created = create_drive_folder(connection, name, parent_id=parent_id)
+    except DriveAPIError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=502)
+
+    if not valid_drive_id(created['id']):
+        return JsonResponse({'ok': False, 'error': 'Google Drive returned an invalid folder ID.'}, status=502)
+
+    return JsonResponse({
+        'ok': True,
+        'folder': {
+            'id': created['id'],
+            'key': signing.dumps(created['id'], salt=salt),
+            'name': created['name'],
+            'folder': True,
+        },
+    })
 
 
 @login_required

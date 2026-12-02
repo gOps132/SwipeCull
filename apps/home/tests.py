@@ -835,3 +835,74 @@ class GoogleDriveIntegrationTests(TestCase):
         conn.refresh_from_db()
         self.assertFalse(conn.is_active)
         self.assertEqual(conn.access_token, '')
+
+    def test_drive_file_preview_uses_resized_thumbnail_and_falls_back_to_media(self):
+        conn = DriveConnection.objects.create(
+            user=self.user,
+            provider='google_drive',
+            access_token='valid-token',
+            refresh_token='refresh-token',
+            token_expiry=timezone.now() + timedelta(hours=1),
+            is_active=True,
+        )
+        session = CullSession.objects.create(
+            user=self.user,
+            drive_connection=conn,
+            folder_id='fld-thumb',
+            folder_name='Thumb Test',
+        )
+        mf = MediaFile.objects.create(
+            session=session,
+            drive_file_id='gd-photo-1',
+            file_name='sunset.jpg',
+            thumbnail_url='https://lh3.googleusercontent.com/abc123=s220',
+        )
+
+        # Serialized session data exposes both src and lightweight thumb_src
+        detail_resp = self.client.get(reverse('session_detail', args=[session.id]))
+        photo = detail_resp.context['session_data']['photos'][0]
+        self.assertEqual(photo['src'], reverse('drive_file_preview', args=[mf.id]))
+        self.assertEqual(photo['thumb_src'], f"{reverse('drive_file_preview', args=[mf.id])}?size=thumb")
+
+        # ?size=thumb requests =s240 and caches for 1 hour
+        mock_thumb = MagicMock(ok=True, status_code=200, content=b'thumb-bytes', headers={'Content-Type': 'image/jpeg'})
+        with patch('apps.home.drive_service.requests.get', return_value=mock_thumb) as get_mock:
+            resp = self.client.get(reverse('drive_file_preview', args=[mf.id]), {'size': 'thumb'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.content, b'thumb-bytes')
+        self.assertEqual(resp['Cache-Control'], 'private, max-age=3600')
+        self.assertTrue(get_mock.call_args.args[0].endswith('=s240'))
+
+        # Default preview requests =s1600
+        mock_prev = MagicMock(ok=True, status_code=200, content=b'prev-bytes', headers={'Content-Type': 'image/jpeg'})
+        with patch('apps.home.drive_service.requests.get', return_value=mock_prev) as get_mock:
+            resp = self.client.get(reverse('drive_file_preview', args=[mf.id]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(get_mock.call_args.args[0].endswith('=s1600'))
+
+        # Expired thumbnail attempts metadata refresh and falls back to alt=media if none available
+        expired = MagicMock(ok=False, status_code=404, content=b'', headers={})
+        no_thumb_meta = MagicMock(ok=True, status_code=200, json=lambda: {})
+        full_media = MagicMock(ok=True, status_code=200, content=b'raw-bytes', headers={'Content-Type': 'image/jpeg'})
+        with patch('apps.home.drive_service.requests.get', side_effect=[expired, no_thumb_meta, full_media]) as get_mock:
+            resp = self.client.get(reverse('drive_file_preview', args=[mf.id]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.content, b'raw-bytes')
+        self.assertEqual(get_mock.call_count, 3)
+        self.assertEqual(get_mock.call_args_list[2].kwargs['params'], {'alt': 'media'})
+
+        # Missing thumbnail_url self-heals via metadata lookup and persists the fresh thumbnailLink
+        mf.thumbnail_url = ''
+        mf.save(update_fields=['thumbnail_url'])
+        fresh_meta = MagicMock(
+            ok=True, status_code=200,
+            json=lambda: {'thumbnailLink': 'https://lh3.googleusercontent.com/healed=s220'},
+        )
+        healed_thumb = MagicMock(ok=True, status_code=200, content=b'healed-bytes', headers={'Content-Type': 'image/jpeg'})
+        with patch('apps.home.drive_service.requests.get', side_effect=[fresh_meta, healed_thumb]) as get_mock:
+            resp = self.client.get(reverse('drive_file_preview', args=[mf.id]), {'size': 'thumb'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.content, b'healed-bytes')
+        self.assertTrue(get_mock.call_args_list[1].args[0].endswith('healed=s240'))
+        mf.refresh_from_db()
+        self.assertEqual(mf.thumbnail_url, 'https://lh3.googleusercontent.com/healed=s220')

@@ -141,3 +141,66 @@ test('jumping via filmstrip and deciding preserves skipped photos and wraps back
     assert.equal(ui.elements['keep-count-text'].textContent, '✓ 1 kept');
     assert.equal(ui.elements['files-remaining'].textContent, 2);
 });
+
+test('filmstrip windows large decks and reuses thumbnail DOM nodes across Tab skips', () => {
+    const makeEl = tag => {
+        const el = {
+            tagName: tag.toUpperCase(),
+            dataset: {},
+            attrs: {},
+            children: [],
+            lastElementChild: { hidden: true },
+            setAttribute(k, v) { this.attrs[k] = v; },
+            removeAttribute(k) { delete this.attrs[k]; },
+            addEventListener() {},
+            appendChild(child) { this.children.push(child); },
+            replaceChildren(...nodes) { this.children = nodes; },
+        };
+        return el;
+    };
+    const track = makeEl('div');
+    const bar = makeEl('div');
+    const imgBg = {};
+    const manyPhotos = Array.from({ length: 40 }, (_, i) => ({
+        id: i + 1, name: `Photo ${i + 1}`, bytes: 1,
+        src: `/drive/file/${i + 1}/`, thumb_src: `/drive/file/${i + 1}/?size=thumb`,
+    }));
+    const listeners = {};
+    const elements = {
+        'img-name': {}, 'btn-undo': {}, 'files-remaining': {}, 'trash-count-text': {}, 'keep-count-text': {},
+        'filmstrip-track': track, 'filmstrip-bar': bar, 'triage-img-bg': imgBg,
+    };
+    const ctx = vm.createContext({
+        document: {
+            addEventListener(event, fn) { (listeners[event] ||= []).push(fn); },
+            querySelector() { return null; },
+            getElementById: id => elements[id] || null,
+            createElement: makeEl,
+        },
+        Image: class {},
+        setTimeout: () => {},
+        fetch: async () => response({ ok: true }),
+        photos: manyPhotos, elements,
+    });
+    vm.runInContext(script, ctx);
+    vm.runInContext(`
+        PHOTOS = photos; TOTAL = photos.length;
+        card = { classList: { add() {}, remove() {} } };
+        img = { style: {} }; imgName = elements['img-name']; imgMeta = {}; imgDate = {};
+        btnUndo = elements['btn-undo']; showToast = () => {};
+        loadPhoto(0); updateUI();
+    `, ctx);
+
+    // Ambient backdrop uses lightweight thumb_src
+    assert.equal(imgBg.src, '/drive/file/1/?size=thumb');
+    // Filmstrip is windowed to 24 thumbnails + 1 overflow pill (+16 →)
+    assert.equal(track.children.length, 25);
+    const secondThumbNode = track.children[1];
+    assert.match(track.children[24].textContent, /\+16/);
+
+    // Pressing Tab reuses the exact same DOM node reference for Photo 2
+    const event = { key: 'Tab', preventDefault() {}, target: { tagName: 'BODY' } };
+    (listeners.keydown || []).forEach(fn => fn(event));
+    assert.equal(track.children[1], secondThumbNode, 'thumbnail node must be reused, not recreated');
+    assert.equal(imgBg.src, '/drive/file/2/?size=thumb');
+});

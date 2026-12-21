@@ -18,7 +18,18 @@ Other forms:
 .claude/skills/verify-swipecull/scripts/verify.sh --feature review-undo
 .claude/skills/verify-swipecull/scripts/verify.sh --feature all --port 8765
 .claude/skills/verify-swipecull/scripts/mutate.sh --list
+.claude/skills/verify-swipecull/scripts/mutate.sh undo-keeps-row --port 8765
 ```
+
+### Result lines
+
+`verify.sh` ends every run with exactly one line that tools can match on:
+
+- `verify-result: pass feature=<f>`: the driver ran and every check passed.
+- `verify-result: fail feature=<f> drive-rc=<n>`: the driver ran and a check failed. The `[FAIL] <f>: <step> -- ...` lines name the step.
+- `verify-result: error feature=<f> stage=<s> rc=<n>`: something stopped the run before the checks finished. `<s>` is one of `venv`, `port`, `migrate`, `seed-user`, `runserver`, `doctor`, `drive`. A non-zero `rc` with this line is not a check result.
+
+Before the driver starts, `verify.sh` prints `verify-run: feature=<f> run=<id> port=<n>`.
 
 ## Launch
 
@@ -60,7 +71,7 @@ Each run writes to `.verify-evidence/<run-id>/`:
 - `results.json`: every step with its status and detail.
 - `<feature>/*.png`: one screenshot per step, plus `FAIL-*.png` on failure.
 
-Mutation runs write to `.verify-evidence/mutations/`: `<name>.diff` (the applied change), and `<name>.log` (the verify output for that run).
+Mutation runs write to `.verify-evidence/mutations/`: `<name>.diff` (the applied change), `<name>.log` (the verify output for that run), and `<name>.verdict` (the PROVEN, NOT-CAUGHT, or ERROR line that `mutate.sh` decided from the log).
 
 Evidence survives cleanup. Delete old run directories by hand when you no longer need them.
 
@@ -76,15 +87,23 @@ The skill never kills processes it did not start, and it never removes directori
 ## Helpers
 
 - `scripts/lib.sh` is sourced by the other scripts. It resolves `SCRIPTS_DIR`, `SKILL_DIR`, and `REPO_ROOT` with `cd ... && pwd -P`, so the scripts work from the real path or through the `.claude/skills` symlink. It also provides `port_in_use`, `free_port`, `is_owned_scratch`, and `die`.
-- `scripts/mutate.sh <name>` proves a check can fail. It applies one small, known-bad edit to `apps/home/views.py`, runs `verify.sh` on the matching feature, expects a non-zero exit, and restores the file with `git checkout -- <file>`. It refuses to run if the file has uncommitted changes, or if the target text does not occur exactly once. It restores the file on every exit path. Run `mutate.sh --list` for the names.
+- `scripts/mutate.sh <name> [--port N]` proves a check can fail. It applies one small, known-bad edit to `apps/home/views.py`, runs `verify.sh` on the matching feature, and restores the file with `git checkout -- <file>`. It refuses to run if the file has uncommitted changes, or if the target text does not occur exactly once. It restores the file on every exit path. Run `mutate.sh --list` for the names and the step each one must break.
+
+A mutation is **proven** only when the log shows all of these:
+
+1. `verify-result: fail feature=<f>`, and `feature: <f>` (the driver ran that feature).
+2. A `[FAIL] <f>: <expected step> -- ...` line, where `<expected step>` is the step named in the mutation table.
+3. No infrastructure failure: no `verify-result: error`, no `[FAIL] sign in`, no `[FAIL] cdn.tailwindcss.com`, no `[FAIL] no request reached a Google-owned host`, no `unexpected error`, and no `doctor failed`.
+
+Exit codes: `0` proven. `1` the run passed, so the check did not fail. `2` harness ERROR: the mutation is not proven, and the message says why (for example, `verify stopped before the checks ran: verify-result: error ... stage=port`). A non-zero verify exit by itself never counts as a proof.
 
 Mutations currently defined:
 
-| name | feature it must break |
-| --- | --- |
-| `swipe-inverts-decision` | swipe-keep-discard |
-| `undo-keeps-row` | review-undo |
-| `finalize-keeps-files` | delete-commit |
+| name | must fail this step | feature |
+| --- | --- | --- |
+| `swipe-inverts-decision` | Keep button records IMG_0001 as kept and moves to IMG_0002 | swipe-keep-discard |
+| `undo-keeps-row` | Undo button restores IMG_0002 and deletes its decision | review-undo |
+| `finalize-keeps-files` | confirm deletes the 2 discarded files and the toast says so | delete-commit |
 
 ## Features
 

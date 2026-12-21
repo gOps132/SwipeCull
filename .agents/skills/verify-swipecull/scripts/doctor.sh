@@ -32,6 +32,9 @@ check "venv python exists ($PY)" test -x "$PY"
 check "python >= 3.12" "$PY" -c 'import sys; assert sys.version_info >= (3, 12)'
 check "Django importable (requirements.txt)" "$PY" -c 'import django, dj_database_url, allauth'
 check "playwright importable" "$PY" -c 'import playwright.sync_api'
+check "cdn.tailwindcss.com answers within 15s (the layout loads it)" bash -c '
+  code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 https://cdn.tailwindcss.com) || code=000
+  case "$code" in 2*|3*) exit 0 ;; *) echo "got $code"; exit 1 ;; esac'
 check "chromium launches for playwright" "$PY" -c '
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:

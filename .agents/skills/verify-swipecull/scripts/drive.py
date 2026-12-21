@@ -33,6 +33,7 @@ FEATURES = ['swipe-keep-discard', 'review-undo', 'delete-commit']
 LOCAL_HOSTS = ('127.0.0.1', 'localhost')
 PHOTO_HOSTS = ('picsum.photos', 'images.unsplash.com', 'www.gstatic.com', 'cdn.21st.dev')
 PASS_THROUGH_HOSTS = ('cdn.tailwindcss.com',)
+TAILWIND_TIMEOUT_MS = 15000
 GOOGLE_SUFFIXES = ('google.com', 'googleapis.com', 'gstatic.com', 'googleusercontent.com')
 
 DECISIONS_SQL = (
@@ -69,6 +70,7 @@ class Network:
         self.passed_through = []
         self.blocked = []
         self.google = []
+        self.tailwind_error = None
 
     def handle(self, route, request):
         host = urlparse(request.url).hostname or ''
@@ -82,8 +84,18 @@ class Network:
             rgb = tuple(hashlib.sha256(request.url.encode()).digest()[:3])
             return route.fulfill(status=200, content_type='image/png', body=png(rgb))
         if host in PASS_THROUGH_HOSTS:
+            # Bound the CDN fetch: an unresponsive CDN must fail the run, not hang it.
             self.passed_through.append(host)
-            return route.continue_()
+            try:
+                upstream = route.fetch(timeout=TAILWIND_TIMEOUT_MS)
+            except Exception as exc:  # noqa: BLE001 - any fetch failure is recorded and aborted
+                self.tailwind_error = first_line(exc)
+                return route.abort()
+            # Playwright hands over the decoded body, so drop the encoding headers
+            # (the CDN serves br) or the browser fails to decode the script.
+            headers = {k: v for k, v in upstream.headers.items()
+                       if k.lower() not in ('content-encoding', 'content-length', 'transfer-encoding')}
+            return route.fulfill(status=upstream.status, headers=headers, body=upstream.body())
         if host.endswith(GOOGLE_SUFFIXES):
             self.google.append(request.url)
             return route.abort()
@@ -396,8 +408,11 @@ def main():
         'blocked_urls': net.blocked[:50],
         'blocked_count': len(net.blocked),
         'google_attempts': net.google,
+        'tailwind_error': net.tailwind_error,
     }
-    report['ok'] = bool(all_ok and google_ok)
+    if net.tailwind_error:
+        print(f'  [FAIL] cdn.tailwindcss.com fetch failed: {net.tailwind_error}', flush=True)
+    report['ok'] = bool(all_ok and google_ok and not net.tailwind_error)
     report['finished'] = datetime.now(UTC).isoformat()
     (evidence / 'results.json').write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n')
     print(f'results: {evidence / "results.json"}', flush=True)

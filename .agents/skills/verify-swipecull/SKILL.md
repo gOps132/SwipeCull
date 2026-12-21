@@ -37,13 +37,13 @@ The Python interpreter is `$REPO/.venv/bin/python` unless `VERIFY_PYTHON` is set
 
 `scripts/doctor.sh [--scratch DIR --port N]` checks the environment and prints PASS or FAIL per line. It exits 1 if any check fails. It runs automatically inside `verify.sh`, and you can run it alone to diagnose a broken setup.
 
-Checks: git work tree and branch, venv present, Python 3.12+, Django and the app's imports, Playwright import, Chromium launches, scratch directory is owned by the skill, scratch database exists, the verify user exists, the server PID is alive and is a `runserver` on the expected port, the port's listener is that PID, and `/login/` returns 200.
+Checks: git work tree and branch, venv present, Python 3.12+, Django and the app's imports, Playwright import, `cdn.tailwindcss.com` answering within 15 seconds, Chromium launches, scratch directory is owned by the skill, scratch database exists, the verify user exists, the server PID is alive and is a `runserver` on the expected port, the port's listener is that PID, and `/login/` returns 200.
 
 ## Drive
 
 `scripts/drive.py` is a Playwright sync driver. It runs one or more feature journeys and writes `results.json` to the evidence directory.
 
-- **Network boundary.** Requests to `localhost` pass through. `cdn.tailwindcss.com` passes through so the layout renders. Photo and font hosts are answered locally with stubs: `fonts.googleapis.com` gets empty CSS, and picsum.photos, images.unsplash.com, www.gstatic.com, and cdn.21st.dev get a generated solid PNG. Any request to a Google-owned host (`google.com`, `googleapis.com`, `gstatic.com`, `googleusercontent.com`) is aborted and recorded as a Google attempt. A Google attempt fails the run. Every other external host is aborted and recorded as blocked.
+- **Network boundary.** Requests to `localhost` pass through. `cdn.tailwindcss.com` passes through so the layout renders. The fetch is bounded to 15 seconds; if the CDN does not answer, the request is aborted and the failure is recorded. Photo and font hosts are answered locally with stubs: `fonts.googleapis.com` gets empty CSS, and picsum.photos, images.unsplash.com, www.gstatic.com, and cdn.21st.dev get a generated solid PNG. Any request to a Google-owned host (`google.com`, `googleapis.com`, `gstatic.com`, `googleusercontent.com`) is aborted and recorded as a Google attempt. A Google attempt fails the run. Every other external host is aborted and recorded as blocked.
 - **Demo source only.** Sessions are created with the demo source, which never calls Google Drive. The OAuth and Drive code paths are not exercised by this skill.
 - **Steps.** Each step is recorded as PASS or FAIL with a screenshot. A failing step saves `FAIL-<n>.png` and stops that feature.
 - **Database checks.** After decisions, the driver opens the SQLite file read-only and checks the `swipe_decision`, `media_file`, and `cull_session` rows.
@@ -97,7 +97,7 @@ Index: [features/README.md](features/README.md).
 ## Known limits
 
 - Photos are generated solid PNGs, not real images. Layout and counters are checked, not picture content.
-- Tailwind is loaded from its CDN, so the page needs network access to `cdn.tailwindcss.com`. Without it the layout is unstyled, and the checks may still pass but the screenshots will look wrong.
+- Tailwind is loaded from its CDN, so the page needs network access to `cdn.tailwindcss.com`. The doctor fails fast if it does not answer within 15 seconds. The run does not fall back to an unstyled page, because the screenshots would be misleading.
 - Only SQLite is exercised. The Postgres path in `dj_database_url` is not covered.
 - Google Drive connection, OAuth, and the real Drive sync in finalize are not covered. Finalize is checked on the demo path, where it removes local rows only.
 

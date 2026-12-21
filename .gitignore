@@ -174,3 +174,6 @@ cython_debug/
 # End of https://www.toptal.com/developers/gitignore/api/django
 # macOS
 .DS_Store
+
+# Local verification evidence (verify-swipecull)
+.verify-evidence/
